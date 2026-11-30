@@ -16,12 +16,12 @@ TAIL_LINES = 20
 
 
 def run_tests(p: Project, cwd: Path) -> tuple[str, str]:
-    """(pass | fail | none (no test command), the last TAIL_LINES lines of the output of a failure)."""
+    """(pass | fail | none (no test command), the last TAIL_LINES lines of the output (stdout and stderr in the order written) of a failure)."""
     cmd = p.get("merge", "test")
     if not cmd:
         return "none", ""
     try:
-        r = proc.run(["sh", "-c", cmd], cwd=cwd, timeout=900)
+        r = proc.run(["sh", "-c", f"exec 2>&1\n{cmd}"], cwd=cwd, timeout=900)
     except proc.ProcError as e:
         return "fail", str(e)
     if r.code == 0:
