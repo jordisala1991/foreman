@@ -197,6 +197,10 @@ class TestEvidence:
         e = Env(test="seq 1 30; exit 1")
         assert check.run_tests(e.p, e.repo) == ("fail", "\n".join(map(str, range(11, 31))))
 
+    def test_run_tests_tail_ends_with_the_stdout_summary(self):
+        e = Env(test="echo noise >&2; echo SUMMARY; exit 1")
+        assert check.run_tests(e.p, e.repo) == ("fail", "noise\nSUMMARY")
+
     def test_failing_step_is_the_make_target(self):
         out = "lint ok\nFAIL line\nmake[1]: *** [test] Error 1\nmake: *** [check] Error 2\n"
         assert main_tests.failing_step(out, "make check") == "test"
