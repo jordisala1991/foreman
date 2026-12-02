@@ -54,9 +54,6 @@ class Spec:
     fields: dict[str, str | int] = field(default_factory=dict[str, str | int])
     carded: bool = True
     labels: list[str] = field(default_factory=list[str])
-    labels_total: int | None = None  # labels.totalCount, when it is not len(labels)
-    subs: int = 0
-    blocked_total: int | None = None  # blockedBy.totalCount, when it is not len(blockers)
 
 
 class FakeGh:
@@ -69,13 +66,11 @@ class FakeGh:
         self.labels: set[str] = set()
         self.issues: dict[int, Spec] = {}
         self.prs: set[int] = set()
-        self.total: int | None = None  # issues.totalCount, when it is not the open count
-        self.next_page = False
         self.field_total: int | None = None  # fields.totalCount, when it is not the number of fields
         self.workflow_total: int | None = None
         self.limited = False
         self.reset = int(time.time()) + 3600
-        self.reads = 0  # Open and Issue requests
+        self.reads = 0  # Open, More and Issue requests
         self.mutations = 0
         self.graphql = 0  # every GraphQL request
         self.drop: set[str] = set()  # field names whose writes are silently ignored
@@ -151,14 +146,36 @@ class FakeGh:
     def _Open(self, v: dict[str, Any]) -> dict[str, Any]:
         self.reads += 1
         found = [s for s in self.issues.values() if s.state == "OPEN"]
-        issues = {
-            "totalCount": len(found) if self.total is None else self.total,
-            "pageInfo": {"hasNextPage": self.next_page},
-            "nodes": [self.node(s) for s in found],
-        }
+        issues = self.page(found, self._first("issues"), v.get("after"), self.node)
         repo = {"id": "R", "label": {"id": "L"} if board.LABEL in self.labels else None, "issues": issues}
         project = {"id": "P", "fields": {"nodes": list(self.fields.values())}}
         return {"data": {"repository": repo, "repositoryOwner": {"projectV2": project}, "rateLimit": {"cost": 2}}}
+
+    def _More(self, v: dict[str, Any]) -> dict[str, Any]:
+        """The next page of one nested list of an issue (`node(id:)`), for the list the request names."""
+        self.reads += 1
+        s = self._spec(v["id"])
+        key = re.search(r"\.\.\. on Issue\{\s*(\w+)\(first:(\d+)", self.query)
+        assert key
+        page = (
+            self.page(s.labels, int(key[2]), v.get("after"), lambda n: {"name": n})
+            if key[1] == "labels"
+            else self.page(s.blockers, int(key[2]), v.get("after"), self.linked)
+        )
+        return {"data": {"issue": {key[1]: page}}}
+
+    def _first(self, key: str) -> int:
+        """The `first:N` the request being answered asks of the list `key`."""
+        m = re.search(rf"{key}\(([^)]*,)?first:(\d+)", self.query)
+        assert m, self.query
+        return int(m[2])
+
+    @staticmethod
+    def page[T](items: Sequence[T], first: int, after: str | None, make: Callable[[T], dict[str, Any]]) -> dict[str, Any]:
+        """A GraphQL connection: `first` items from the cursor `after` (the index of the next item), with its pageInfo."""
+        start = int(after or 0)
+        end = start + first
+        return {"pageInfo": {"hasNextPage": end < len(items), "endCursor": str(end)}, "nodes": [make(x) for x in items[start:end]]}
 
     def _Issue(self, v: dict[str, Any]) -> dict[str, Any]:
         self.reads += 1
@@ -198,10 +215,9 @@ class FakeGh:
             "createdAt": s.created,
             "closedAt": s.closed,
             "id": f"I{s.number}",
-            "labels": {"totalCount": len(s.labels) if s.labels_total is None else s.labels_total, "nodes": [{"name": n} for n in s.labels]},
+            "labels": self.page(s.labels, self._first("labels"), None, lambda n: {"name": n}),
             "parent": None if s.parent is None else {"number": s.parent},
-            "subIssues": {"totalCount": s.subs},
-            "blockedBy": {"totalCount": len(s.blockers) if s.blocked_total is None else s.blocked_total, "nodes": [self.linked(n) for n in s.blockers]},
+            "blockedBy": self.page(s.blockers, self._first("blockedBy"), None, self.linked),
             "projectItems": {"nodes": [other, card] if s.carded else [other]},
         }
 

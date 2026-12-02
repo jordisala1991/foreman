@@ -11,9 +11,12 @@ from fakegh import FakeGh, board_env, passed
 from helpers import Env, fm
 
 from foreman import proc, util
+from foreman.core.project.backlog_table import Board
 from foreman.core.tasks.backlog import BacklogError
 from foreman.providers import registry
 from foreman.providers.backlogfile import BacklogFile
+from foreman.providers.github.api import Api
+from foreman.providers.github.issues import read_open
 from foreman.providers.github.types import RateLimited
 from foreman.steps import metrics
 from foreman.ui.panel import views
@@ -113,26 +116,55 @@ def test_a_pass_reads_once(fake: FakeGh):
     assert fake.reads == 1
 
 
-def test_over_the_caps(fake: FakeGh):
+def _numbers(e: Env) -> list[int]:
+    return [i.number for i in read_open(Api(e.p.state / "x.json"), Board("o/r", "o", 1)).issues]
+
+
+def test_120_open_issues_read_in_3_pages_in_order(fake: FakeGh):
     e = board_env()
-    b = registry.backlog(e.p)
-    fake.add(301, fields={"Status": "Backlog"})
-    fake.total = 51
-    with pytest.raises(BacklogError, match="o/r has 51 open issues: fm reads at most 50"):
-        b.load()
-    fake.total, fake.next_page = None, True
-    with pytest.raises(BacklogError, match="o/r has 1 open issues: fm reads at most 50"):
-        b.load()
-    fake.next_page = False
-    fake.add(302, fields={"Status": "Backlog"}, blocked_total=21)
-    with pytest.raises(BacklogError, match="#302 has 21 blockers: fm reads at most 20"):
-        b.load()
-    fake.issues[302].blocked_total, fake.issues[302].labels_total = None, 11
-    with pytest.raises(BacklogError, match="#302 has 11 labels: fm reads at most 10"):
-        b.load()
-    fake.issues[302].labels_total, fake.issues[302].subs = None, 31
-    with pytest.raises(BacklogError, match="#302 has 31 sub-issues: fm reads at most 30"):
-        b.load()
+    for n in range(1, 121):
+        fake.add(n, fields={"Status": "Backlog"})
+    assert _numbers(e) == list(range(1, 121))
+    assert fake.reads == 3
+
+
+def test_empty_repo_reads_nothing(fake: FakeGh):
+    e = board_env()
+    assert _numbers(e) == []
+    assert fake.reads == 1
+
+
+def test_exactly_50_open_issues_is_one_page(fake: FakeGh):
+    e = board_env()
+    for n in range(1, 51):
+        fake.add(n, fields={"Status": "Backlog"})
+    assert _numbers(e) == list(range(1, 51))
+    assert fake.reads == 1
+    fake.reads = 0
+    fake.add(51, fields={"Status": "Backlog"})
+    assert _numbers(e) == list(range(1, 52))
+    assert fake.reads == 2
+
+
+def test_labels_and_blockers_past_their_first_page_are_all_read(fake: FakeGh):
+    e = board_env()
+    for n in range(1, 46):
+        fake.add(n, fields={"Status": "Backlog"})
+    names = [f"l{n}" for n in range(24)] + ["needs-owner"]
+    fake.add(301, fields={"Status": "Backlog"}, labels=names, blockers=list(range(1, 46)))
+    fake.reads = 0
+    got = next(i for i in read_open(Api(e.p.state / "x.json"), Board("o/r", "o", 1)).issues if i.number == 301)
+    assert list(got.labels) == names
+    assert [b.number for b in got.blockers] == list(range(1, 46))
+    assert fake.reads == 3
+
+
+def test_foreman_list_shows_every_task_over_two_pages(fake: FakeGh):
+    e = board_env()
+    for n in range(1, 71):
+        fake.add(n, fields={"Status": "Backlog"})
+    assert [ln.split()[0] for ln in fm(e.home, "list").splitlines()] == [f"TY-{n}" for n in range(1, 71)]
+    assert fake.reads == 2
 
 
 def test_rate_limit_stops_calls_until_the_reset(fake: FakeGh):
