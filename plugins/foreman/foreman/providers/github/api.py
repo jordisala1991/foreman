@@ -9,6 +9,7 @@ import contextlib
 import json
 import re
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -149,3 +150,18 @@ def whole(o: dict[str, Any], key: str, what: str) -> int:
     if not isinstance(v, int) or isinstance(v, bool):
         raise ProviderError(f"gh api graphql: unexpected {what} {o!r}"[:300])
     return v
+
+
+def paged(first: dict[str, Any], more: Callable[[str], dict[str, Any]], what: str) -> list[dict[str, Any]]:
+    """The nodes of a GraphQL connection `{pageInfo{hasNextPage endCursor} nodes}` over all its pages, in order: `more(cursor)`
+    answers the page after `cursor`."""
+    out: list[dict[str, Any]] = []
+    page = first
+    while True:
+        out += nodes({"p": page}, "p", what)
+        info = obj(page.get("pageInfo"), what)
+        if not isinstance(more_pages := info.get("hasNextPage"), bool):
+            raise ProviderError(f"gh api graphql: unexpected {what} {page!r}"[:300])
+        if not more_pages:
+            return out
+        page = more(text(info, "endCursor", what))

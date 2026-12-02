@@ -1,6 +1,6 @@
-"""The reads of the backlog on GitHub (DESIGN.md «Reads and writes per pass»): the open issues in one request (`first:50`),
-with the ids a write needs (`Meta`), or one issue by number; each typed at the border as `Issue`. A list over its cap is an
-error naming the count, never a silent drop."""
+"""The reads of the backlog on GitHub (DESIGN.md «Reads and writes per pass»): the open issues in pages of 50 until
+`hasNextPage` is false (one request when they fit), with the ids a write needs (`Meta`), or one issue by number; each typed at
+the border as `Issue`. A nested list (labels, blockers) whose first page is not its last is paged on its own."""
 
 from dataclasses import dataclass
 from typing import Any
@@ -8,28 +8,31 @@ from typing import Any
 from ... import util
 from ...core.project.backlog_table import Board
 from ...core.tasks import board
-from ...core.tasks.backlog import BacklogError
 from ...core.tasks.issues import Issue, Linked
 from .. import ProviderError
-from .api import Api, nodes, obj, text, whole
+from .api import Api, nodes, obj, paged, text, whole
 
-OPEN_CAP = 50
-CAPS = (("labels", "labels", 10), ("subIssues", "sub-issues", 30), ("blockedBy", "blockers", 20))
+PAGE = 50
+INFO = "pageInfo{hasNextPage endCursor}"
 VALUE = "... on ProjectV2ItemFieldSingleSelectValue{name} ... on ProjectV2ItemFieldTextValue{text} ... on ProjectV2ItemFieldNumberValue{number}"
 LINKED = "number title state stateReason createdAt closedAt"
 NODE = (
-    "id number title body state stateReason createdAt closedAt labels(first:10){totalCount nodes{name}} parent{number}"
-    f" subIssues(first:30){{totalCount}} blockedBy(first:20){{totalCount nodes{{{LINKED}}}}}"
+    "id number title body state stateReason createdAt closedAt parent{number}"
+    f" labels(first:10){{{INFO} nodes{{name}}}} blockedBy(first:20){{{INFO} nodes{{{LINKED}}}}}"
     " projectItems(first:10,includeArchived:false){nodes{id project{number owner{... on User{login} ... on Organization{login}}} "
     + " ".join(f'f{n}:fieldValueByName(name:"{f.name}"){{{VALUE}}}' for n, f in enumerate(board.FIELDS))
     + "}}"
 )
-OPEN = f"""query Open($owner:String!,$repo:String!,$label:String!,$board:String!,$number:Int!){{repository(owner:$owner,name:$repo){{
+OPEN = f"""query Open($owner:String!,$repo:String!,$label:String!,$board:String!,$number:Int!,$after:String){{repository(owner:$owner,name:$repo){{
  id label(name:$label){{id}}
- issues(states:OPEN,first:{OPEN_CAP},orderBy:{{field:CREATED_AT,direction:ASC}}){{totalCount pageInfo{{hasNextPage}} nodes{{{NODE}}}}}}}
+ issues(states:OPEN,first:{PAGE},after:$after,orderBy:{{field:CREATED_AT,direction:ASC}}){{{INFO} nodes{{{NODE}}}}}}}
  repositoryOwner(login:$board){{... on ProjectV2Owner{{projectV2(number:$number){{id
   fields(first:50){{nodes{{... on ProjectV2FieldCommon{{id name}} ... on ProjectV2SingleSelectField{{options{{id name}}}}}}}}}}}}}}
  rateLimit{{cost remaining resetAt}}}}"""
+MORE = {
+    key: f"query More($id:ID!,$after:String){{issue:node(id:$id){{... on Issue{{{key}(first:100,after:$after){{{INFO} nodes{{{sel}}}}}}}}}}}"
+    for key, sel in (("labels", "name"), ("blockedBy", LINKED))
+}
 ONE = f"""query Issue($owner:String!,$repo:String!,$number:Int!){{repository(owner:$owner,name:$repo){{
  issueOrPullRequest(number:$number){{__typename ... on Issue{{{NODE}}}}}}} rateLimit{{cost remaining resetAt}}}}"""
 
@@ -98,13 +101,20 @@ def _card(raw: dict[str, Any], b: Board) -> dict[str, Any] | None:
     return None
 
 
-def issue(raw: dict[str, Any], b: Board) -> Issue:
-    """GitHub's issue node as an `Issue`; a BacklogError when a nested list passes its cap."""
+def _all(api: Api, raw: dict[str, Any], key: str) -> list[dict[str, Any]]:
+    """The nodes of the issue's nested list `key`, past its first page when it has one."""
+
+    def more(after: str) -> dict[str, Any]:
+        return obj(obj(api.query(MORE[key], id=text(raw, "id", "issue"), after=after)["issue"], "issue").get(key), key)
+
+    return paged(obj(raw.get(key), "issue"), more, key)
+
+
+def issue(raw: dict[str, Any], b: Board, api: Api) -> Issue:
+    """GitHub's issue node as an `Issue`, its labels and blockers over all their pages."""
     w = "issue"
     number = whole(raw, "number", w)
-    for key, what, cap in CAPS:
-        if (n := whole(obj(raw.get(key), w), "totalCount", w)) > cap:
-            raise BacklogError(f"#{number} has {n} {what}: fm reads at most {cap}")
+    labels, blocked = _all(api, raw, "labels"), _all(api, raw, "blockedBy")
     parent = raw.get("parent")
     card = _card(raw, b)
     return Issue(
@@ -116,12 +126,12 @@ def issue(raw: dict[str, Any], b: Board) -> Issue:
         text(raw, "createdAt", w),
         raw.get("closedAt") or "",
         None if parent is None else whole(obj(parent, w), "number", w),
-        tuple(_linked(n) for n in nodes(raw, "blockedBy", w)),
+        tuple(_linked(n) for n in blocked),
         _fields(card) if card else {},
         card is not None,
         text(raw, "id", w),
         text(card, "id", w) if card else "",
-        tuple(text(n, "name", "label") for n in nodes(raw, "labels", w)),
+        tuple(text(n, "name", "label") for n in labels),
     )
 
 
@@ -142,14 +152,18 @@ def _meta(d: dict[str, Any], b: Board) -> Meta:
 
 
 def read_open(api: Api, b: Board) -> Read:
-    """The open issues that have a card on the Board, oldest first, and the ids to write them: one request."""
-    d = query(api, b, OPEN, label=board.LABEL, board=b.owner, number=b.number)
-    repo = obj(d["repository"], "repository")
-    found = obj(repo.get("issues"), "issues")
-    n = whole(found, "totalCount", "issues")
-    if n > OPEN_CAP or obj(found.get("pageInfo"), "issues").get("hasNextPage"):
-        raise BacklogError(f"{b.repo} has {n} open issues: fm reads at most {OPEN_CAP}")
-    return Read(tuple(i for i in (issue(raw, b) for raw in nodes(repo, "issues", "issue")) if i.carded), _meta(d, b))
+    """The open issues that have a card on the Board, oldest first, and the ids to write them: a request a page of 50."""
+
+    def read(after: str | None) -> dict[str, Any]:
+        return query(api, b, OPEN, label=board.LABEL, board=b.owner, number=b.number, after=after)
+
+    d = read(None)
+
+    def more(after: str) -> dict[str, Any]:
+        return obj(obj(read(after)["repository"], "repository").get("issues"), "issues")
+
+    found = paged(obj(obj(d["repository"], "repository").get("issues"), "issues"), more, "issues")
+    return Read(tuple(i for i in (issue(raw, b, api) for raw in found) if i.carded), _meta(d, b))
 
 
 def read_one(api: Api, b: Board, number: int) -> Issue | str:
@@ -158,4 +172,4 @@ def read_one(api: Api, b: Board, number: int) -> Issue | str:
     if raw is None:
         return "absent"
     o = obj(raw, "issue")
-    return issue(o, b) if o.get("__typename") == "Issue" else "pull request"
+    return issue(o, b, api) if o.get("__typename") == "Issue" else "pull request"

@@ -592,7 +592,7 @@ The owner's chat for FN-140 (2026-11-21), one line each:
 
 The owner's answers to FN-234 Q2 (2026-11-21, «all five as you recommend»):
 - `decision.ids`: choice A: a task's id is `FN-<issue number>`; migrated open tasks keep their old id through a map; the cutover refuses on a collision; `foreman show` on a PR's number says so. Dropped: B, an fm counter in a title prefix (it needs allocation and repair of edited titles), and a Board `Id` field (invisible in issue lists).
-- `decision.reading`: one full read per pass (`first:50`), no separate peek; more than 50 open tasks is an error.
+- `decision.reading`: one full read per pass in pages of `first:50` until `hasNextPage` is false, no separate peek.
 - `decision.workflows`: 9 Status options; the setup command deletes the Board's workflows (on the real Board too); fm moves every card itself and reads it back.
 - `decision.blocked`: a `Blocked` text field; the label `needs-owner` for an open question; a PR says `Task: #n`, never `Closes #n`; fm closes the issue: done = completed, canceled = not planned, duplicate = duplicate.
 - `decision.term`: **Board** joins `GLOSSARY.md`.
@@ -611,7 +611,7 @@ filled with 230 task-shaped issues (19 open, the rest closed as done or canceled
 - Reads of a node (`node(id:)`, `repository.issues`, `issue(number:)`) see a write at once; **`projectV2.items` lagged ~4 s after `addProjectV2ItemById`**, so tasks are never listed through the Board's items (a task just filed could be missing and a finding filed twice).
 - A field change updates the Board item's `updatedAt`, not the issue's.
 - `issueOrPullRequest(number:)` tells a PR (`__typename: PullRequest`) from an issue and from nothing (null, `NOT_FOUND`); `issue(number:)` of a PR's number is `NOT_FOUND`. fm's repo has 0 issues and 271 PRs today: its next number is #272.
-- `repository.issues(...)` returns the sub-issues (`parent{number}`, `subIssues{totalCount nodes{number state stateReason}}`) and the dependencies (`blockedBy{…}`) in the same query. Writes: `createIssue`, `addProjectV2ItemById` (returns the item id), `updateProjectV2ItemFieldValue` (several aliased in one request), `updateIssue`, `addSubIssue`, `addBlockedBy`, `addLabelsToLabelable`, `removeLabelsFromLabelable`, `closeIssue(stateReason: COMPLETED|NOT_PLANNED|DUPLICATE)`, `reopenIssue` (`DUPLICATE` run: `state CLOSED, stateReason DUPLICATE`).
+- `repository.issues(...)` returns the parent (`parent{number}`) and the dependencies (`blockedBy{…}`) in the same query; sub-issues are not read. Writes: `createIssue`, `addProjectV2ItemById` (returns the item id), `updateProjectV2ItemFieldValue` (several aliased in one request), `updateIssue`, `addSubIssue`, `addBlockedBy`, `addLabelsToLabelable`, `removeLabelsFromLabelable`, `closeIssue(stateReason: COMPLETED|NOT_PLANNED|DUPLICATE)`, `reopenIssue` (`DUPLICATE` run: `state CLOSED, stateReason DUPLICATE`).
 
 Kept from the reference design (E4): one issue per task, body sections, the Board's Status as the only status, native sub-issues and blocked-by, no silent pagination,
 a rate limit stops calls until the reset, every write read back, a body edit reads fresh, writes and reads back. Changed: no Auto-add and no workflows (fm adds the item itself),
@@ -696,8 +696,8 @@ Worked example: FN-140 is migrated as issue #272 and stays `FN-140` (`legacy-ids
 
 ### Reads and writes per pass
 
-The read of one pass is one request: `repository.issues(states:OPEN, first:N)` with `totalCount`, `pageInfo{hasNextPage}`, each issue's
-number, title, body, state, dates, labels, parent, sub-issues, blockers and its Board item with one alias per field, plus `rateLimit{cost remaining}` (E2).
+The read of one pass is a request per page of 50 open tasks (one when they fit): `repository.issues(states:OPEN, first:N, after:C)` with `pageInfo{hasNextPage endCursor}`, each issue's
+number, title, body, state, dates, labels, parent, blockers and its Board item with one alias per field, plus `rateLimit{cost remaining}` (E2).
 Each run 8 times, median (min–max):
 
 | Read | Median | Cost (points) | Response |
@@ -712,8 +712,7 @@ Each run 8 times, median (min–max):
 
 Cost grows with `first`, not with what is returned (first:25 → 1, 50 → 2, 100 → 4). The `first:50` cost was measured after the scratch Board was
 deleted: the same query text (`reads.py`'s `FULL`) once on a public repo with 1081 open issues (cli/cli) gave 1, 2 and 4 points for first:25, 50 and 100. The cheap read would save 0.15 s and 0–3 points, so a pass
-makes one full read with `first:50`; more than 50 open tasks, or `hasNextPage` true, is an error naming the count, and so is a nested list over its cap: a `totalCount` above
-`labels(first:10)`, `subIssues(first:30)` or `blockedBy(first:20)`.
+reads pages of `first:50` until `hasNextPage` is false (2 points a page). A nested list (`labels(first:10)`, `blockedBy(first:20)`) whose first page is not its last is paged on its own through `node(id:)` at `first:100`; sub-issues are not read.
 
 Writes, each with its read-back (E3; median over n, seconds):
 
@@ -748,7 +747,7 @@ the delivery steps' calls fm makes today (`gh pr view` and `gh api graphql`, `pr
 These replace FN-140's planned subtasks 2-5: 2 (the port) and 5 (migration) kept, 3 (the GitHub adapter) split in two, reads and writes, and 4
 (commands and panel) reshaped into a full task seen on the sandbox. Drafted with their criteria in `<home>/reports/FN-234.md`; not filed yet.
 - **D2 The backlog port, with the local file behind it** (type change; built in FN-235). Every read and write of the backlog goes through one port with the local file as its adapter, and the owner sees no difference: `foreman list, show, add, go, edit, accept, reject, answer` and the panel print the same on the sandbox, no module outside the adapter opens `backlog.json`, the panel reads through the port, the guard hook reads its task's local keys, and a tick loads the backlog once; `core/oversight/guard.py:226` stops importing the file module and `diagnosis.py:20`'s write moves behind the port (core cannot import a port).
-- **D3 A project on GitHub: Board setup and reads** (after D2). With `[backlog]` pointing at a repo and Board, `foreman list`, `show` and the panel read the tasks from it: `foreman backlog setup` creates the 9 Status options, the 10 other fields and the label and deletes the workflows, idempotently; every field shown from a scratch Board of 20 open tasks; `FN-<number>` ids, a PR's number refused with its text, legacy ids through `legacy-ids.json`, an id looked up in the map, then the old file, then as a number, and `FN-272` refused as `#272 is FN-140`; the panel's recent list and the metrics read closed tasks from the old file and `state/closed.json`; one request per pass, over 50 open or a nested `totalCount` over its cap an error naming the count, a rate limit stops calls until the reset; a project without `[backlog]` still runs on its file.
+- **D3 A project on GitHub: Board setup and reads** (after D2). With `[backlog]` pointing at a repo and Board, `foreman list`, `show` and the panel read the tasks from it: `foreman backlog setup` creates the 9 Status options, the 10 other fields and the label and deletes the workflows, idempotently; every field shown from a scratch Board of 20 open tasks; `FN-<number>` ids, a PR's number refused with its text, legacy ids through `legacy-ids.json`, an id looked up in the map, then the old file, then as a number, and `FN-272` refused as `#272 is FN-140`; the panel's recent list and the metrics read closed tasks from the old file and `state/closed.json`; a request per page of 50 open tasks, all pages read, a rate limit stops calls until the reset; a project without `[backlog]` still runs on its file.
 - **D4 A project on GitHub: writes** (after D3). Every write of the backlog lands on the Board and is read back: `add`, `go`, `edit` (dropping the plan), `ready`, `done`, `cancel`, `block`/`unblock`, `ask`/`answer` (the label), sub-issue and blocker writes; a write that did not stick is an error naming the field; a close sets its reason and the Status in one request and keeps the read-back task in `state/closed.json` in the format of the `closed` row; a rate limit waits for the reset with no retry loop in the adapter (retrying stays in `loop.guarded`); calls per operation equal the table above (±1); the pass's read and every write with its snapshot update run under the backlog lock, a drag Triage → Backlog is a Go with `go`'s checks, any other drag is an error line and the card is moved back, and the first pass (no snapshot) detects no drag.
 - **D5 A full task on GitHub, seen on the sandbox** (after D4). The loop runs a task end to end on a scratch Board: filed, let in, planned, worked, reviewed, accepted and merged, with a screenshot of the Board after each move; the panel and `foreman watch` match `foreman list`/`show` and the file's output; a project without `[backlog]` is unchanged.
 - **D6 Migration and cutover of fm** (after D5, the owner present). fm's open tasks live on the real Board and `backlog.json` is no longer used: a dry run prints each open task's future issue, fields and id and writes nothing; the cutover files every open task with its legacy id, keeps the closed ones read-only in the old file and refuses on a collision («Ids»); an open migrated task's closed subtasks and blockers are read from the old file; filing runs in the order of «Reads and writes per pass», and one cut short leaves an issue with no card, skipped by the read and named in an error line; afterwards `foreman list` shows the same open tasks; pointing `foreman.toml` back restores the file; the real Board has the setup's fields and no workflows.
@@ -756,7 +755,6 @@ These replace FN-140's planned subtasks 2-5: 2 (the port) and 5 (migration) kept
 ### Left out
 
 - A cheap peek before the full read, assignees and multi-person claiming, a chat thread per task, comments as machine records (trace, risk): the owner's decisions and E4.
-- More than 50 open tasks (paging): an error, not built.
 - An issue closed by hand while its card is open: left alone. Reopening a closed task, taking a task out of its parent, a closed task's Board fields: an error naming it (D4).
 - A Board `Id` field or a title prefix: the id is the number.
 - The PR's link to its task beyond the text `Task: #n` (no `Closes`, no linked-branch API): not tried.
