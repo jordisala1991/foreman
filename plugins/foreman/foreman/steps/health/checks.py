@@ -10,7 +10,7 @@ Checks: loop dead (heartbeat too old: seen from outside the loop, `foreman healt
 session working but its transcript silent for `stuck_minutes`) · agent stopped (blocked by the recover step) · launch failed
 · orphan worktree (under the worktrees folder of any repo with no live task) · tests failing on main (the project's test command
 on main's head, every `ci_every_minutes`; one task per failing episode) · a flaky check on main (failed, then passed on a
-second run of the same commit) · answer not delivered for 10 minutes · loop step errors."""
+second run of the same commit) · answer not delivered for 10 minutes · loop step errors (GitHub being unavailable is one finding once it lasts over an hour)."""
 
 import time
 from collections.abc import Callable
@@ -132,12 +132,42 @@ def orphan_worktrees(p: Project) -> list[Finding]:
     return out
 
 
+GITHUB_DOWN = ("RateLimited(", "TransientError(")  # how errors.jsonl opens a line when GitHub is down
+OUTAGE_S = 3600  # an episode this long is a finding
+OUTAGE_GAP_S = 600  # a longer silence ends an episode (ticks log every `loop_seconds`)
+
+
+def github_down(e: dict[str, Any]) -> bool:
+    """The line records GitHub being unavailable: a transient error, or the gh text `_limited` logs under its gh step."""
+    return str(e.get("error") or "").startswith(GITHUB_DOWN) or str(e.get("step") or "").startswith("gh ")
+
+
+def outage(lines: list[dict[str, Any]]) -> Finding | None:
+    """One finding when the newest line is recent and the chain of lines behind it (gaps within OUTAGE_GAP_S) spans over an hour."""
+    dated = sorted(((a, e) for e in lines if (a := util.age_s(e.get("time"))) is not None), key=lambda x: x[0])
+    if not dated or dated[0][0] >= OUTAGE_GAP_S:
+        return None
+    chain = [dated[0]]
+    for item in dated[1:]:
+        if item[0] - chain[-1][0] > OUTAGE_GAP_S:
+            break
+        chain.append(item)
+    if chain[-1][0] < OUTAGE_S:
+        return None
+    meaning = "GitHub failed or refused the loop's calls for over an hour, so the steps that reach the backlog did not run."
+    evidence = f"From {chain[-1][1].get('time')} to {chain[0][1].get('time')}, {len(chain)} lines in errors.jsonl; the newest: {chain[0][1].get('error')}"
+    return finding("github-unavailable", "GitHub has been unavailable for over an hour", meaning, evidence)
+
+
 def loop_errors(p: Project) -> list[Finding]:
+    lines = util.read_jsonl(p.state / "errors.jsonl")
     out: list[Finding] = []
-    for e in util.read_jsonl(p.state / "errors.jsonl")[-50:]:
+    for e in [e for e in lines if not github_down(e)][-50:]:
         if (util.age_s(e.get("time")) or 1e9) < 3600:
             first = (e.get("error") or "")[:60]
             meaning = "A step of the loop raised an error, so it did not do its work."
             evidence = f"{e.get('error')}\n\n{e.get('trace', '')[-800:]}"
             out.append(finding(f"error:{e.get('step')}:{first}", f"The loop's step «{e.get('step')}» fails", meaning, evidence))
+    if down := outage([e for e in lines if github_down(e)]):
+        out.append(down)
     return out

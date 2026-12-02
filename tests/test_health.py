@@ -4,7 +4,7 @@ import os
 import re
 import tempfile
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
@@ -112,6 +112,57 @@ class TestHealth:
     def test_loop_step_errors_become_findings(self):
         util.append_jsonl(self.p.state / "errors.jsonl", {"time": util.now(), "step": "queue", "error": "boom"})
         assert "queue" in checks.loop_errors(self.p)[0]["title"]
+
+    def episode(self, minutes: int, error: str | Callable[[int], str], step: str | None = None) -> None:
+        """Every 5 minutes from `minutes` ago until now, one errors.jsonl line for each of 13 steps (or just `step`)."""
+        steps = [step] if step else [f"step{n}" for n in range(13)]
+        for k, ago in enumerate(range(minutes, -1, -5)):
+            stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - ago * 60))
+            text = error if isinstance(error, str) else error(k)
+            for s in steps:
+                util.append_jsonl(self.p.state / "errors.jsonl", {"time": stamp, "step": s, "error": text, "trace": ""})
+
+    def test_a_rate_limit_episode_of_13_steps_files_nothing_in_its_first_hour(self):
+        self.episode(50, 'RateLimited("GitHub\'s rate limit is spent: no call until 18:40:28")')
+        assert checks.loop_errors(self.p) == []
+
+    def test_the_same_episode_past_an_hour_files_one_finding_whatever_the_step_and_the_reset(self):
+        self.episode(70, lambda k: f'RateLimited("GitHub\'s rate limit is spent: no call until 18:{k:02d}:28")')
+        found = checks.loop_errors(self.p)
+        assert [f["key"] for f in found] == ["github-unavailable"]
+
+    @pytest.mark.parametrize(
+        ("step", "error"),
+        [
+            ("sessions", 'RateLimited("GitHub\'s rate limit is spent: no call until 18:40:28")'),
+            ("sessions", "TransientError('gh api graphql: gh: HTTP 504')"),
+            ("sessions", "TransientError('gh api graphql: No server is currently available to service your request.')"),
+            ("gh api graphql", "gh: API rate limit already exceeded for user ID 1."),
+        ],
+    )
+    def test_each_way_github_is_down_counts_toward_the_episode(self, step: str, error: str):
+        self.episode(50, error, step)
+        assert checks.loop_errors(self.p) == []
+        (self.p.state / "errors.jsonl").unlink()
+        self.episode(70, error, step)
+        assert [f["key"] for f in checks.loop_errors(self.p)] == ["github-unavailable"]
+
+    def test_an_episode_that_ended_or_has_a_long_silence_files_nothing(self):
+        down = 'RateLimited("x")'
+        log = self.p.state / "errors.jsonl"
+        for ago in range(100, 29, -5):
+            util.append_jsonl(log, {"time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - ago * 60)), "step": "a", "error": down})
+        assert checks.loop_errors(self.p) == []
+        log.unlink()
+        for ago in (95, 90, 85, 5, 0):
+            util.append_jsonl(log, {"time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - ago * 60)), "step": "a", "error": down})
+        assert checks.loop_errors(self.p) == []
+
+    def test_a_real_error_is_filed_as_before_even_during_an_episode(self):
+        util.append_jsonl(self.p.state / "errors.jsonl", {"time": util.now(), "step": "queue", "error": "ValueError('x')"})
+        assert [f["title"] for f in checks.loop_errors(self.p)] == ["The loop's step «queue» fails"]
+        self.episode(50, 'RateLimited("x")')
+        assert [f["title"] for f in checks.loop_errors(self.p)] == ["The loop's step «queue» fails"]
 
 
 class TestMetrics:

@@ -203,3 +203,15 @@ def test_a_permanent_failure_that_mentions_the_limit_is_not_a_stop(gh: Gh) -> No
         GitHub(e.p, registry.repo(e.p)).view(CHANGE)
     assert not (e.p.state / STOP_FILE).exists()
     assert gh.rate_limit_calls == 0
+
+
+def test_a_no_server_reply_is_transient(monkeypatch: pytest.MonkeyPatch):
+    body = '{"message": "No server is currently available to service your request. Sorry about that."}'
+
+    def run(argv: list[str], **_: object) -> proc.Result:
+        return proc.Result(1, body, "")
+
+    monkeypatch.setattr(proc, "run", run)
+    e = Env()
+    with pytest.raises(TransientError):
+        Api(e.p.state / STOP_FILE).query("{x}")

@@ -82,6 +82,8 @@ class Api:
             raise failure("gh api graphql", "; ".join(str(e.get("message", e)) for e in errors))
         data = util.json_object(body.get("data"))
         if data is None:
+            if isinstance(message := body.get("message"), str):
+                raise failure("gh api graphql", message)
             raise ProviderError(f"gh api graphql: no data in {r.out!r}"[:300])
         return data
 
