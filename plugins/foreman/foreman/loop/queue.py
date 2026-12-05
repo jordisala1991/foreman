@@ -8,17 +8,13 @@ from ..core.tasks import backlog, runs
 from ..providers import registry
 from ..providers.repo import RepoError
 from ..providers.runner import Rows, State, ref_of, stop_live
-from ..services.delivery import git, merge, pulls
+from ..services.delivery import check, git, merge, pulls
 from ..services.delivery.git import DeliveryError, MergeConflict
 from ..steps.reviewing import apply_review, seen_of, session_returned, working
 from ..steps.talk import return_to_agent
 from .guarded import check_guarded, guarded, merged_guarded
 
 MAX_ROUNDS = 2  # what is still open after round 2 goes to the owner
-
-
-def check_key(p: Project) -> str:
-    return f"{p.state}:check"
 
 
 def run_queue(p: Project, rows: Rows) -> None:
@@ -32,7 +28,7 @@ def run_queue(p: Project, rows: Rows) -> None:
         i = backlog.get(registry.backlog(p).reload(), tid)
         if decide.queue_turn(i) == "merge":
             guarded(p, tid, "merge it", lambda i=i: merge_one(p, i))
-    key = check_key(p)
+    key = check.tests_key(p)
     started = util.STARTED.get(key, 0)  # after the merges: their merged checks are not the tick's branch check
     for tid in waiting:
         i = backlog.get(registry.backlog(p).reload(), tid)
@@ -87,7 +83,7 @@ def gate_merge(p: Project, i: dict[str, Any]) -> bool:
         step = decide.merge_gate(c, head, main_head, int(i.get("failure_streak") or 0), as_today)
         if step != "check" or not first:
             break
-        t = util.start_background(check_key(p), p.state / "errors.jsonl", lambda: merged_guarded(p, tid))
+        t = util.start_background(check.tests_key(p), p.state / "errors.jsonl", lambda: merged_guarded(p, tid))
         if t is None:
             return False
         t.join(util.BACKGROUND_WAIT_S)
@@ -124,7 +120,7 @@ def queue_one(p: Project, i: dict[str, Any], rows: Rows) -> None:
     c: dict[str, Any] = i.get("check") or {}
     ci = why if i.get("pr") else None  # CI moves without head or main moving
     if decide.checks_again(c, head, main_head, ci):
-        t = util.start_background(check_key(p), p.state / "errors.jsonl", lambda: check_guarded(p, i["id"], ci))
+        t = util.start_background(check.tests_key(p), p.state / "errors.jsonl", lambda: check_guarded(p, i["id"], ci))
         if t is None:
             return
         t.join(util.BACKGROUND_WAIT_S)

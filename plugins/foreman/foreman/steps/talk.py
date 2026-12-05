@@ -5,6 +5,7 @@ from typing import Any
 
 from .. import util
 from ..core.project.config import Project
+from ..core.rules import decide
 from ..core.tasks import backlog, questions, recovery, runs
 from ..providers import registry
 from ..providers.runner import Rows, State, ref_of
@@ -73,7 +74,8 @@ def return_to_agent(p: Project, tid: str, kind: str, note: str, by: str = "") ->
     """Returns the task to its agent (status in progress), with a note the loop delivers to its session. A reject, a
     conflict or failing tests or CI start a review of only that fix, from round 1 (`review_for`, `review_from`); a
     conflict keeps who accepted it (`resolving`, from `by`), so it merges once resolved without a new accept. Failing
-    keeps its check (the panel shows why it is back) and counts the returns (`failures`) and the row (`failure_streak`)."""
+    keeps its check (the panel shows why it is back), marked `returned` when it failed merged with main, and counts the
+    returns (`failures`) and the row (`failure_streak`)."""
     with registry.backlog(p).edit() as d:
         i = backlog.get(d, tid)
         i["status"] = "in progress"
@@ -91,6 +93,8 @@ def return_to_agent(p: Project, tid: str, kind: str, note: str, by: str = "") ->
         elif kind == "failing":
             i["failures"] = i.get("failures", 0) + 1
             i["failure_streak"] = i.get("failure_streak", 0) + 1
+            if decide.merged_failed(i.get("check") or {}):  # its redelivery is run merged again (FN-554)
+                i["check"] = {**i["check"], "returned": True}
         if kind in ("rejection", "conflict", "failing"):
             i["review_for"] = "reject" if kind == "rejection" else kind
             i["review_from"] = len(i.get("reviews") or [])
