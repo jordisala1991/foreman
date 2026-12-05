@@ -98,6 +98,8 @@ class TestCheck:
         assert checks_again(c, "h", "m", "pass")
         assert not checks_again(c, "h", "m", "fail")
         assert not checks_again(check(ci="pass"), "h", "m", None)
+        assert checks_again(check(merged_with="m", tests="fail", returned=True), "h", "m", None)  # FN-554: run again
+        assert not checks_again(check(merged_with="m", tests="fail"), "h", "m", None)
 
     def test_conflict_goes_back(self):
         assert after_check(check(conflict=True), "medium", False) == "conflict"
@@ -166,6 +168,9 @@ class TestMergeGate:
             (check(merged_with="m", tests="fail"), "h", "m", 0, False, "failing"),
             (check(merged_with="m", tests="fail"), "h", "m", 1, False, "failing"),
             (check(merged_with="m", tests="fail"), "h", "m", 2, False, "owner"),
+            (check(merged_with="m", tests="fail", returned=True), "h", "m", 0, False, "check"),  # its redelivery: run again
+            (check(merged_with="m", tests="fail", returned=True), "h", "m", 1, False, "check"),
+            (check(merged_with="m", tests="fail", returned=True), "h", "m", 2, False, "check"),
             (merged, "h", "m2", 0, False, "check"),  # main moved after a passing merged check
             (check(tests="pass"), "h", "m", 0, False, "check"),  # only checked on the branch alone
         ]

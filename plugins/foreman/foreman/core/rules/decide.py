@@ -106,7 +106,7 @@ def failing_note(c: Mapping[str, Any], pr_url: str) -> str:
     """The note for an agent whose branch fails its checks: the last lines of the test output, each failing CI check.
     A branch that passes alone but fails merged with main is told so, and to merge main in."""
     note = "Your branch fails its checks. "
-    if c.get("merged_with") and c.get("tests") == "fail":
+    if merged_failed(c):
         note = (
             f"Your branch passes its tests alone but fails them merged with main {c['merged_with'][:9]}, not on its branch "
             "alone. Merge main into your branch with a merge commit, not a rebase, fix what breaks, run the tests there, "
@@ -124,6 +124,11 @@ def failing_note(c: Mapping[str, Any], pr_url: str) -> str:
     return note + "Fix it, run the tests, and run `foreman done` again."
 
 
+def merged_failed(c: Mapping[str, Any]) -> bool:
+    """The last check failed on the branch merged with main, not on the branch alone."""
+    return bool(c.get("merged_with")) and c.get("tests") == "fail"
+
+
 def failing(c: Mapping[str, Any]) -> bool:
     return c.get("tests") == "fail" or c.get("ci") == "fail"
 
@@ -134,8 +139,10 @@ def waits_for_ci(ci: str) -> bool:
 
 def checks_again(c: Mapping[str, Any], head: str, main_head: str, ci: str | None) -> bool:
     """The branch is checked again when its head or main moved since the last check, or its CI did (`ci` is None when
-    the task has no PR)."""
-    return c.get("head") != head or c.get("main") != main_head or (ci is not None and c.get("ci") != ci)
+    the task has no PR), or its merged failure went back to its agent (`returned`): a redelivery of the same head is
+    run again, not returned on the stored result."""
+    moved = c.get("head") != head or c.get("main") != main_head or (ci is not None and c.get("ci") != ci)
+    return moved or bool(c.get("returned"))
 
 
 def after_check(c: Mapping[str, Any], autonomy: str, has_ci: bool, resolving: str = "", failed: int = 0) -> str:
@@ -163,13 +170,16 @@ def merge_gate(c: Mapping[str, Any], head: str, main_head: str, failed: int, as_
     """At the merge step of an accepted branch: `merge`, `check` (run the tests on it merged with main as it is now),
     `failing` (back to its agent: it fails merged with main) or `owner` (past MAX_FAILURE_RETURNS: its accept lapses).
     `as_today`: no test command (the PR's CI stands in) or a conflict with main (the merge returns it, FN-133); it and
-    a moved branch (the merge refuses it) go to the merge as today. A merged result counts only for this head and main."""
+    a moved branch (the merge refuses it) go to the merge as today. A merged result counts only for this head and main,
+    and a merged failure only until it went back to its agent (`returned`): its redelivery is run merged again."""
     if as_today or c.get("head") != head:
         return "merge"
     if c.get("merged_with") != main_head:
         return "check"
     if c.get("tests") != "fail":
         return "merge"
+    if c.get("returned"):
+        return "check"
     return "failing" if failed < MAX_FAILURE_RETURNS else "owner"
 
 
