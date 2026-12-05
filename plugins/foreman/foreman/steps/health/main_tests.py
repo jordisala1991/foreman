@@ -42,7 +42,7 @@ def _repo_tests(p: Project, v: Project, key: str, run: bool) -> list[Finding]:
     ci = util.read_json(file, {})
     due = decide.main_tests_due(ci.get("head"), head, util.age_s(ci.get("at")), int(p.get("health", "ci_every_minutes")))
     if due and run:  # slow: in the background, the tick waits a little and goes on; the result lands in the file
-        t = util.start_background(f"{p.state}:main-tests" + (f"-{key}" if key else ""), p.state / "errors.jsonl", lambda: record_main_tests(v, head, key))
+        t = util.start_background(check.tests_key(p), p.state / "errors.jsonl", lambda: record_main_tests(v, head, key))
         if t:
             t.join(util.BACKGROUND_WAIT_S)
             ci = util.read_json(file, {})

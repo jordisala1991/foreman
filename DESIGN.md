@@ -130,7 +130,8 @@ on). The heartbeat is written before every step, so a long test run does not loo
    stands, staying in backlog.
 5. **queue**: accepted tasks are merged first, one at a time; with a test command, each only once its tests pass on it
    merged with main as main is at that moment (the merged check, `loop.gate_merge`: see below). Then a branch in review whose head or main's head changed is checked,
-   one at a time, in the background (a tick waits for it only `BACKGROUND_WAIT_S`, so answers, launches and merges keep
+   one at a time, in the background (branch checks, merged checks and main's tests take the project's one turn,
+   `check.tests_key`: two runs of the test command never overlap; one that finds the turn taken waits for a next tick) (a tick waits for it only `BACKGROUND_WAIT_S`, so answers, launches and merges keep
    flowing; each task is read again just before its turn): tests on exactly its committed head
    (a fresh detached worktree, never uncommitted files), diff, deleted files,
    dependencies, the paths it touches, conflicts with main, the review's verdict → risk `low|medium|high` with
@@ -140,8 +141,8 @@ on). The heartbeat is written before every step, so a long test run does not loo
    CI check's name and link, twice in a row at most; the third failure waits for the owner.
    If the project's autonomy allows the risk, it merges (`git merge --no-ff` into the main checkout),
    removes the worktree and branch and closes the task.
-6. **health**: the checks below; the tests of main run in the background the same way (the tick waits for them
-   only `BACKGROUND_WAIT_S`; the result lands in `ci.json`).
+6. **health**: the checks below; the tests of main run in the background the same way, in the same turn as the checks
+   (the tick waits for them only `BACKGROUND_WAIT_S`; the result lands in `ci.json`; while a check runs, a next tick).
 7. **blockers**: a task whose blockers are all `done` is marked unblocked once; one whose blocker closed undone is blocked
    with a reason (`foreman/steps/release.py`).
 8. **launch**: while running agents < `slots` and launching is not paused, the next `ready` task (its responsible
@@ -183,7 +184,7 @@ or, once, to the owner when the rounds run out. Each launch event ends with the 
 | A new tip that merges main resolving a conflict | one review of the resolution only (`git diff` git's automatic merge..new tip), from round 1; open findings back to its agent | `launch_rule` → `conflict`, `review_base` | `test_reject_and_conflict_launch_with_their_base`, `test_accept_then_conflict_resolves_and_merges_without_a_new_accept` |
 | The agent's fix after failing tests or CI | one review of the fix only (`git diff` failing tip..new tip), from round 1; open findings back to its agent | `launch_rule` → `failing`, `review_base` | `test_the_fix_of_a_failure_gets_a_review_of_only_that_fix`, `test_the_fix_gets_a_review_of_only_that_fix` |
 | CI pending | waits | `waits_for_ci` | `test_pending_ci_waits` |
-| Head, main or CI moved since the last check | checks it again (in the background) | `checks_again` | `test_moved_branch_is_checked_again` |
+| Head, main or CI moved since the last check, or its merged failure went back to its agent (`returned`: the same head redelivered is run again, not returned on the stored fail) | checks it again (in the background) | `checks_again` | `test_moved_branch_is_checked_again` |
 | It conflicts with main and nobody said it should merge | waits for the owner; `foreman show` and the panel say it conflicts and goes back when accepted | `after_check` → `owner` | `test_conflict_waits_unless_someone_wants_the_merge` |
 | It conflicts and the owner accepted it (also a merge refused for a conflict) or the autonomy would merge it | back to its agent for the conflict, keeping that accept (`resolving`) | `after_check` → `conflict`, `conflict_note` | `test_conflict_goes_back`, `test_conflict_waits_unless_someone_wants_the_merge` |
 | Tests or CI fail, returned fewer than 2 times in a row (`failure_streak`; without a test command a check without failures ends the row, with one only the merge does) | returned to its agent with the failing output or checks, whoever wants the merge; keeps its check (the panel shows why) and counts `failures` | `after_check` → `failing`, `failing_note` | `test_failing_tests_or_ci_go_back_up_to_the_cap`, `test_failing_note_names_the_output_and_the_checks`, `test_failing_tests_go_back_with_the_output`, `test_failing_ci_goes_back_with_each_check`, `test_a_green_check_ends_the_row_without_a_test_command` |
@@ -197,7 +198,8 @@ or, once, to the owner when the rounds run out. Each launch event ends with the 
 
 A branch's own check runs its tests on the branch alone. Just before an accepted branch merges (the owner's accept or
 the autonomy's, `loop.gate_merge` on both paths), the test command runs again on the branch merged with main as main
-is at that moment (`foreman/services/delivery/mergecheck.py`, in the background like the check). The result goes in the task's `check`
+is at that moment (`foreman/services/delivery/mergecheck.py`, in the background like the check, in the project's one turn
+for its test command: never at the same time as a branch check or main's tests, `test_main_tests_and_a_merged_check_do_not_overlap`). The result goes in the task's `check`
 (`merged_with` = that main commit); `foreman show` (`checked_on`) and the panel say what the last check ran on. A task not
 about to merge (in review, waiting for the owner) never runs it. Accepted tasks merge one at a time, so of two waiting,
 the second is checked with the first already in main.
@@ -208,7 +210,8 @@ the second is checked with the first already in main.
 | It conflicts with main | as today: the merge returns it to its agent (FN-133), no merged run | `as_today`, `merge_gate` → `merge` | `test_conflict_goes_back_without_a_merged_run` |
 | No merged check on this head and main as it is now (never run, or main moved since) | runs the merged check, then decides | `merge_gate` → `check` | `test_passes_alone_and_merged_merges`, `test_the_table` |
 | Passed merged, neither main nor the branch moved since | merges without running the tests again | `merge_gate` → `merge` | `test_nothing_moved_merges_without_a_run` |
-| Fails merged, fewer than 2 returns in a row | back to its agent with the output, saying it failed merged with main `<sha>`, not on its branch alone; counts in `failures` and `failure_streak` | `merge_gate` → `failing`, `failing_note` | `test_a_merged_failure_says_so`, `test_autonomy_path_checks_merged_too` |
+| Fails merged, fewer than 2 returns in a row | back to its agent with the output, saying it failed merged with main `<sha>`, not on its branch alone; counts in `failures` and `failure_streak`; its check is marked `returned` | `merge_gate` → `failing`, `failing_note` | `test_a_merged_failure_says_so`, `test_autonomy_path_checks_merged_too` |
+| A returned merged fail, its agent delivers again (the same head and main too: the fail may be the machine's) | checked again: once on the branch (`checks_again`) and once merged, never returned on the stored fail; a fresh merged result is not `returned`, so a second fail goes back as above, at most one extra run per delivery | `checks_again`, `merge_gate` → `check` | `test_a_returned_merged_failure_is_checked_again_on_the_same_head`, `test_an_accepted_returned_merged_failure_gets_one_merged_run`, `test_a_second_merged_failure_on_the_same_head_returns_it_as_today` |
 | Fails merged a third time in a row | its accept lapses; waits for the owner, the failure shown in its check | `merge_gate` → `owner` | `test_third_merged_failure_waits_for_the_owner` |
 
 With a test command, a green check of the branch alone no longer ends a row of failures (`failure_streak`): only the
@@ -224,7 +227,7 @@ merge does, otherwise each fix passing alone would reset the count. Without one,
 | A provider call fails `Transient` | counted, the new error noted once; the 3rd in a row blocks the task | `retry_step` | `TestRetry`, `test_any_provider_call_failing_transient_three_times_blocks_with_the_error` |
 | No test command and the PR's CI has a result | the CI's result stands in for the tests in the check | `tests_or_ci` | `TestTestsOrCi`, `test_ci_replaces_the_local_test_without_a_test_command` |
 | `[merge]` names an unknown provider, pr or strategy, or a strategy its provider lacks | a clear config error naming the value | `provider_error` | `TestProviderError`, `test_each_bad_value_is_named` |
-| Main moved since its tests ran, or they ran over `ci_every_minutes` ago | runs main's tests again (in the background; a failing run is run once more on the same head: fail then pass is `flaky`, a finding of its own (`Flaky check on main: <step>`), not `Tests fail on main`) | `main_tests_due` | `TestMainTestsDue`, `test_failing_main_is_one_task_until_it_passes` |
+| Main moved since its tests ran, or they ran over `ci_every_minutes` ago | runs main's tests again (in the background, in the checks' turn: while a check runs, a next tick; a failing run is run once more on the same head: fail then pass is `flaky`, a finding of its own (`Flaky check on main: <step>`), not `Tests fail on main`) | `main_tests_due` | `TestMainTestsDue`, `test_failing_main_is_one_task_until_it_passes` |
 | An agent folder under Orca | goes once its agent's part is over (task ready, hunter's file or verdict written, diagnosis recorded) and no session of it is busy or recently active; every folder of a closed task goes when none is busy | `folder_goes` | `TestFolderGoes`, `test_a_done_parents_folder_goes_on_the_next_tick`, `test_a_busy_or_recently_active_session_keeps_the_folder` |
 
 The decision tests are in `tests/test_decide.py` and launch no program; the loop's in `tests/test_review_rules.py`. How
@@ -1092,7 +1095,7 @@ test = "make build"
 | Autonomy | the repo's, else the project's; `high` never merges alone, as today |
 | Review | unchanged: hunter and reviewer start in the task's worktree, so they are per repo by their cwd |
 | Health checks | orphan worktrees in every repo's worktree list; main's tests per repo; new: a repo path that is not a git checkout, a task whose repo key left foreman.toml (blocked at launch with that reason), fm or Claude files in a repo (below). `foreman health`'s «runs in the first one» note goes |
-| Slots | one count for the project (`[agents] slots`), one queue by priority, then ready before backlog, then id, as today, whatever the repo; no per-repo cap. Checks and merged checks stay one at a time for the project |
+| Slots | one count for the project (`[agents] slots`), one queue by priority, then ready before backlog, then id, as today, whatever the repo; no per-repo cap. Checks, merged checks and main's tests (of every repo) stay one at a time for the project |
 | Locks | `[resources.*]` stay project-wide and machine-wide: a simulator or a port is shared by every repo; the brief lists them for every task |
 | Guard | `push-main` covers every repo's `main`; the rest as today |
 | A project with one repo | nothing above shows: the `[project] repo` form is untouched; a project with one `[repos.K]` table has an implicit repo (no key stored) whose `[repos.K]` settings every task gets; same files, names, columns and text, and no layout check |

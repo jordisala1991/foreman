@@ -15,6 +15,12 @@ from . import git, pulls
 TAIL_LINES = 20
 
 
+def tests_key(p: Project) -> str:
+    """The project's one turn for running its test command: branch checks, merged checks and main's tests
+    (`util.start_background`), so two runs never overlap on a shared machine (a simulator)."""
+    return f"{p.state}:check"
+
+
 def run_tests(p: Project, cwd: Path) -> tuple[str, str]:
     """(pass | fail | none (no test command), the last TAIL_LINES lines of the output (stdout and stderr in the order written) of a failure)."""
     cmd = p.get("merge", "test")

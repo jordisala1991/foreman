@@ -4,17 +4,20 @@ shape): A adds a.py, B adds b.py, and the test command fails when both are there
 
 import json
 import tempfile
+import threading
 from pathlib import Path
 
 import pytest
 from helpers import Env, fm, git
 from test_failing import fix
-from test_review_rules import commit, events
+from test_review_rules import commit, events, take_note
 
-from foreman.loop import tick
+from foreman import util
+from foreman.loop import queue, tick
 from foreman.providers import registry
 from foreman.services.delivery import check, merge, mergecheck
 from foreman.services.delivery.git import DeliveryError
+from foreman.steps.health import main_tests
 
 TOGETHER_FAIL = "test ! -e a.py -o ! -e b.py"
 
@@ -149,3 +152,117 @@ class TestMerged:
         with pytest.raises(DeliveryError):
             check.tests_at(e.p, "no-such-commit", "x", merge=self.main(e))
         assert check.tests_at(e.p, "no-such-commit", "x")[0] == "fail"  # without merge: as before
+
+    def redeliver(self, e: Env, tid: str) -> None:
+        """The agent takes the note and delivers the same head again (main is already in its branch: nothing to commit)."""
+        take_note(e, tid)
+        registry.backlog(e.p).set_status(tid, "in review")
+        e.review(tid)
+
+    def first_merged_run_fails(self, e: Env) -> None:
+        """The first merged run (git's merge in progress in its tree) fails, as on a busy machine; every other run passes."""
+        flag = self.log.parent / "failed-once"
+        merged = "git rev-parse -q --verify MERGE_HEAD >/dev/null"
+        cmd = f"basename $PWD >> {self.log}; if {merged} && [ ! -e {flag} ]; then touch {flag}; exit 1; fi"
+        e.p.cfg["merge"]["test"] = cmd
+
+    def test_a_returned_merged_failure_is_checked_again_on_the_same_head(self):
+        for autonomy in ("manual", "low"):
+            e = self.env("true", autonomy)
+            self.first_merged_run_fails(e)
+            (tid,) = self.deliver(e, {"a.py": "a\n"})  # low: the autonomy accepts it and its merged run fails
+            if autonomy == "manual":
+                merge.accept(e.p, tid)
+                tick.tick(e.p)
+            i = e.task(tid)
+            assert (i["status"], i["failures"], i["check"]["tests"]) == ("in progress", 1, "fail"), autonomy
+            head, main = i["check"]["head"], self.main(e)
+            runs = self.runs()
+            self.redeliver(e, tid)
+            tick.tick(e.p)  # same head, main unchanged: checked again on the branch, not returned on the stored fail
+            if autonomy == "manual":
+                assert e.task(tid)["status"] == "in review"
+                merge.accept(e.p, tid)
+                tick.tick(e.p)
+            i = e.task(tid)
+            assert (i["status"], i["failures"], self.runs()) == ("done", 1, runs + 2), autonomy  # branch run, merged run
+            assert (i["check"]["head"], i["check"]["merged_with"]) == (head, main)
+
+    def test_an_accepted_returned_merged_failure_gets_one_merged_run(self):
+        e = self.env("true")
+        self.first_merged_run_fails(e)
+        (tid,) = self.deliver(e, {"a.py": "a\n"})
+        merge.accept(e.p, tid)
+        tick.tick(e.p)
+        take_note(e, tid)
+        registry.backlog(e.p).set_status(tid, "in review")  # the same head, accepted before the queue checks it again
+        merge.accept(e.p, tid)
+        assert e.task(tid)["check"]["returned"]
+        runs = self.runs()
+        assert queue.gate_merge(e.p, e.task(tid))
+        assert self.runs() == runs + 1
+
+    def test_an_accepted_returned_merged_failure_that_fails_again_goes_back_once(self):
+        e = self.env("true")
+        e.p.cfg["merge"]["test"] = f"basename $PWD >> {self.log}; ! git rev-parse -q --verify MERGE_HEAD >/dev/null"
+        (tid,) = self.deliver(e, {"a.py": "a\n"})
+        merge.accept(e.p, tid)
+        tick.tick(e.p)
+        take_note(e, tid)
+        registry.backlog(e.p).set_status(tid, "in review")
+        merge.accept(e.p, tid)
+        runs = self.runs()
+        assert not queue.gate_merge(e.p, e.task(tid))
+        i = e.task(tid)
+        assert (i["status"], i["failures"], i["check"]["returned"], self.runs()) == ("in progress", 2, True, runs + 1)
+
+    def test_a_second_merged_failure_on_the_same_head_returns_it_as_today(self):
+        e = self.env("true")
+        e.p.cfg["merge"]["test"] = f"basename $PWD >> {self.log}; test ! -e moved.py"
+        (tid,) = self.deliver(e, {"a.py": "a\n"})
+        commit(str(e.repo), "moved.py", "m\n")
+        merge.accept(e.p, tid)
+        tick.tick(e.p)
+        for n in (2, 3):
+            self.redeliver(e, tid)
+            tick.tick(e.p)
+            merge.accept(e.p, tid)
+            tick.tick(e.p)
+            i = e.task(tid)
+            if n == 2:  # its second merged fail: back to its agent, as today
+                assert (i["status"], i["failures"], i["failure_streak"]) == ("in progress", 2, 2)
+        assert (i["status"], i["failures"], i.get("accepted")) == ("in review", 2, None)  # the cap: its accept lapses
+        assert any(t.startswith("its accept lapses") for t in events(e, tid))
+        runs = self.runs()
+        tick.tick(e.p)  # nothing redelivered: nothing runs
+        assert self.runs() == runs
+
+    def test_main_tests_and_a_merged_check_do_not_overlap(self, monkeypatch: pytest.MonkeyPatch):
+        e = self.env("true")
+        (tid,) = self.deliver(e, {"a.py": "a\n"})
+        release = self.log.parent / "release"
+        e.p.cfg["merge"]["test"] = f"basename $PWD >> {self.log}; while [ main = $(basename $PWD) ] && [ ! -e {release} ]; do sleep 0.05; done"
+        commit(str(e.repo), "moved.py", "m\n")  # main moved: its tests are due
+        merge.accept(e.p, tid)
+        monkeypatch.setattr(util, "BACKGROUND_WAIT_S", 0)
+        main_tests.main_tests(e.p)
+        runs = self.runs()
+        assert not queue.gate_merge(e.p, e.task(tid))  # main's tests hold the turn: the merged check waits
+        assert self.runs() == runs
+        release.write_text("")
+        util.BACKGROUND[check.tests_key(e.p)].join(10)
+        assert not queue.gate_merge(e.p, e.task(tid))  # its turn now: started (the tick waits 0 s for it)
+        util.BACKGROUND[check.tests_key(e.p)].join(10)
+        assert self.runs() == runs + 1
+        assert queue.gate_merge(e.p, e.task(tid))
+
+    def test_main_tests_wait_while_a_check_runs(self, monkeypatch: pytest.MonkeyPatch):
+        e = self.env("true")
+        go = threading.Event()
+        busy = threading.Thread(target=go.wait, daemon=True)
+        busy.start()
+        monkeypatch.setitem(util.BACKGROUND, check.tests_key(e.p), busy)
+        main_tests.main_tests(e.p)
+        go.set()
+        assert not (e.p.state / "ci.json").exists()
+        assert "main" not in self.log.read_text().splitlines()

@@ -17,11 +17,11 @@ from foreman import util
 from foreman.core.project.config import Project
 from foreman.core.review import verdict
 from foreman.core.tasks import backlog
-from foreman.loop import queue, tick
+from foreman.loop import tick
 from foreman.providers import Change, ConfigError, registry
 from foreman.providers.github.provider import GitHub
 from foreman.providers.repo import FileDiff
-from foreman.services.delivery import merge, pulls
+from foreman.services.delivery import check, merge, pulls
 from foreman.ui.panel import views
 
 
@@ -171,7 +171,7 @@ def test_no_merged_check_starts_while_another_runs(monkeypatch: pytest.MonkeyPat
     go = threading.Event()
     busy = threading.Thread(target=go.wait, daemon=True)
     busy.start()
-    monkeypatch.setitem(util.BACKGROUND, queue.check_key(s.p), busy)
+    monkeypatch.setitem(util.BACKGROUND, check.tests_key(s.p), busy)
     tick.tick(s.p)
     assert [s.e.task(t)["status"] for t in tids] == ["in review", "in review"]
     assert ran(s) == before
