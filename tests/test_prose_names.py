@@ -5,6 +5,7 @@ cite is defined under tests/ (FN-442)."""
 import ast
 import io
 import re
+import subprocess
 import tokenize
 from pathlib import Path
 
@@ -16,6 +17,8 @@ PATH = re.compile(r"(?<![\w./~:-])(?:[\w.-]+/)+(?:[\w.-]+\.(?:py|md)\b)?")
 DOTTED = re.compile(r"(?<![\w./-])foreman(?:\.\w+)+")
 # A test function or a test file named in prose (FN-442).
 TEST = re.compile(r"\btest_\w+(?:\.py)?")
+# A bare file name like reads.py, not part of a path, a home (~/), or a `ref:` path (FN-557).
+BARE = re.compile(r"(?<![\w./~:-])[\w-]+\.py\b")
 # The one name of that shape that is a file, not a module.
 OUTSIDE = {"foreman.toml"}
 
@@ -95,12 +98,27 @@ def stale_tests(root: Path) -> list[str]:
     return found
 
 
+def stale_files(root: Path, tracked: set[str]) -> list[str]:
+    """Each bare `name.py` the docs name that no tracked file has (FN-557); `tracked` holds file basenames."""
+    found: list[str] = []
+    for d in docs(root):
+        where = d.relative_to(root).as_posix()
+        for n, line in enumerate(d.read_text().splitlines(), 1):
+            found += [f"{where}:{n} {name}" for name in BARE.findall(line) if name not in tracked]
+    return found
+
+
 def test_main_has_no_stale_name():
     assert stale(ROOT) == []
 
 
 def test_main_names_no_missing_test():
     assert stale_tests(ROOT) == []
+
+
+def test_main_names_no_missing_file():
+    files = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\n")
+    assert stale_files(ROOT, {Path(f).name for f in files}) == []
 
 
 def tree(root: Path, rel: str, text: str) -> None:
@@ -171,3 +189,15 @@ def test_a_missing_test_is_reported(tmp_path: Path, text: str, expected: list[st
     tree(tmp_path, "tests/test_a.py", "def test_there(): ...\n")
     (tmp_path / "DESIGN.md").write_text(text)
     assert stale_tests(tmp_path) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("`reads.py` and `x.py`\n", ["DESIGN.md:1 reads.py"]),
+        ("`x.py`, `a/b.py`, `~/c.py`, `ref:d.py`\n", []),
+    ],
+)
+def test_a_missing_file_is_reported(tmp_path: Path, text: str, expected: list[str]):
+    tree(tmp_path, "DESIGN.md", text)
+    assert stale_files(tmp_path, {"x.py"}) == expected

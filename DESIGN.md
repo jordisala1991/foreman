@@ -714,7 +714,7 @@ Each run 8 times, median (min–max):
 | cold read of every issue (247, 100 per page, 3 pages) | 4.96 s | 12 (3×4) | |
 
 Cost grows with `first`, not with what is returned (first:25 → 1, 50 → 2, 100 → 4). The `first:50` cost was measured after the scratch Board was
-deleted: the same query text (`reads.py`'s `FULL`) once on a public repo with 1081 open issues (cli/cli) gave 1, 2 and 4 points for first:25, 50 and 100. The cheap read would save 0.15 s and 0–3 points, so a pass
+deleted: the same query text (`OPEN` of `providers/github/issues.py`) once on a public repo with 1081 open issues (cli/cli) gave 1, 2 and 4 points for first:25, 50 and 100. The cheap read would save 0.15 s and 0–3 points, so a pass
 reads pages of `first:50` until `hasNextPage` is false (2 points a page). A nested list (`labels(first:10)`, `blockedBy(first:20)`) whose first page is not its last is paged on its own through `node(id:)` at `first:100`; sub-issues are not read.
 
 Writes, each with its read-back (E3; median over n, seconds):
