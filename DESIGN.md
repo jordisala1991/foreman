@@ -799,9 +799,9 @@ the merge are the safety net. Each stop is logged (`state/guard.jsonl`) and coun
 
 Every delivered branch gets a risk score:
 
-- **impact**, from what the change touches: high = paths in `[risk.high]`; medium = paths in `[risk.medium]` and deleted
-  files; low = the rest. A review never lowers it.
-- **doubt**, from the evidence: high = no changes, tests fail, CI fails; medium = no test command, or a large change: over `[risk] large_lines` (400) changed lines, not counting tests, generated and lock files; size never makes a change high by itself.
+- **impact**, from what the change touches: high = paths in `[risk.high]`; medium = paths in `[risk.medium]`; low = the
+  rest. A review never lowers it.
+- **doubt**, from the evidence: high = no changes, tests fail, CI fails; medium = deleted files, no test command, or a large change: over `[risk] large_lines` (400) changed lines, not counting tests, generated and lock files; size never makes a change high by itself.
 - **plan** (FN-115), from the plan's three lines (`Declared risk:`, `Areas:`, `Expected size:`, parsed by
   `risk.parse_plan` from the task's `plan_file` in `check`): a declared medium or high is that level, `declared <level> by
   the plan: <why> [plan]`, never lowered (a declared low adds nothing); a counted file outside Areas (`touches <paths> the
