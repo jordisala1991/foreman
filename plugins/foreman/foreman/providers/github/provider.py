@@ -21,6 +21,7 @@ from .types import STATES, PermanentError, PullRequest, TransientError, failure
 
 POLL = 20  # seconds a pending (or no-checks) CI answer is reused: one read serves every task of a poll
 PUSH_TIMEOUT = 20  # seconds for a push
+CI_FILE = "pr_ci.json"  # in the state folder: the last CI read of every open PR, by PR number
 
 
 def _field[T](o: dict[str, Any], key: str, kind: type[T], what: str) -> T:
@@ -153,20 +154,23 @@ class GitHub(Provider):
     def close(self, change: Change, text: str) -> None:
         self.run("gh", "pr", "close", str(change.pr), "--comment", text)
 
+    def _ci_cache(self) -> dict[str, Any]:
+        return util.read_json(self.p.state / CI_FILE, {})
+
     def ci(self, change: Change) -> str:
         """The PR's CI. A pass or fail is kept for its commit and not read again; pending or no checks is reused for POLL
         seconds. A read asks GitHub once for every open PR, so all tasks of a poll share one call; a PR that is not in that
         answer (past the first 100, or no longer open) is read on its own."""
         pr, head = str(change.pr), change.head
-        e = util.read_json(self.p.state / "pr_ci.json", {}).get(pr)
+        e = self._ci_cache().get(pr)
         if not (e and e["head"] == head and (e["ci"] in ("pass", "fail") or (util.age_s(e["at"]) or 1e9) < POLL)):
             self.refresh(pr)
-            e = util.read_json(self.p.state / "pr_ci.json", {}).get(pr)
+            e = self._ci_cache().get(pr)
         return e["ci"] if e and e["head"] == head else "pending"  # GitHub has not shown this commit yet
 
     def failed_checks(self, change: Change) -> list[FailedCheck]:
         """The failing checks the last CI read stored for this tip (no call to GitHub)."""
-        e = util.read_json(self.p.state / "pr_ci.json", {}).get(str(change.pr))
+        e = self._ci_cache().get(str(change.pr))
         return [FailedCheck(f["name"], f["url"]) for f in e.get("failed", [])] if e and e["head"] == change.head else []
 
     def graphql(self, query: str, *fields: str) -> object:
@@ -197,8 +201,8 @@ class GitHub(Provider):
             )
             found.update([pull(down(util.json_object(one), "data", "repository").get("pullRequest"))])
         at = util.now()
-        kept = util.read_json(self.p.state / "pr_ci.json", {})
-        util.write_json(self.p.state / "pr_ci.json", {**kept, **{n: {**e, "at": at} for n, e in found.items()}})
+        kept = self._ci_cache()
+        util.write_json(self.p.state / CI_FILE, {**kept, **{n: {**e, "at": at} for n, e in found.items()}})
 
     def merge(self, change: Change, strategy: str) -> str:
         """Merges the PR once (a retry after a crash finds it merged). Returns the merge commit; if GitHub has not
