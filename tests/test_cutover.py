@@ -117,6 +117,15 @@ def test_cutover_files_every_open_task(fake: FakeGh, e: Env):
     assert Project.load(e.home).board == Board("o/r", "o", 1)
 
 
+def test_cutover_files_a_task_whose_detail_has_colour_codes(fake: FakeGh, e: Env):
+    tail = "FAIL a.test.ts\n\x1b[31m✗ expects 1\x1b[39m\n\x1b[2m2 failed\x1b[22m"
+    util.write_json(e.home / "backlog.json", {**empty(), "tasks": [task(3, "triage", detail=tail)]})
+    fm(e.home, *CUT, "--dry-run")
+    assert fake.mutations == 0 and not (e.home / "legacy-ids.json").exists()
+    fm(e.home, *CUT)
+    assert fake.issues[272].body == "<!-- foreman:legacy-id=TY-3 -->\n\n## Detail\nFAIL a.test.ts\n✗ expects 1\n2 failed"
+
+
 def test_refuses_when_the_newest_number_is_below_the_highest_id(fake: FakeGh, e: Env):
     fake.prs = {4}
     before = bytes_of(e)

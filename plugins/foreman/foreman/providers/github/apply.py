@@ -10,7 +10,7 @@ from ... import util
 from ...core.project.backlog_table import Board
 from ...core.tasks import board, ids
 from ...core.tasks.backlog import BacklogError, Data, Task
-from ...core.tasks.issues import CLOSED_AS, Issue, body_of, facets, fields_of, split, stuck, to_task
+from ...core.tasks.issues import CLOSED_AS, Issue, body_of, clean, facets, fields_of, split, stuck, to_task
 from ...core.tasks.questions import open_questions
 from . import writes
 from .api import Api
@@ -82,6 +82,7 @@ def _write(w: Where, read: Read, old: Task, x: Task, label: bool | None) -> Issu
     """One task's writes, in order: title and body, fields (and the close), links, label; then its read-back. `x` is
     the task after the edit."""
     tid, was, (now, local), t = old["id"], split(old)[0], split(x), writes.Target(w.api, w.b, read.meta)
+    now = clean(now)
     changed = stuck(was, now)
     i = _issue(w, read, tid)
     if i is None:
@@ -149,7 +150,7 @@ def file(w: Where, read: Read, task: Task, old: str = "") -> Issue:
     """Files the task: createIssue, its card with its parent and blockers, its fields in one request, the read-back.
     One cut short after the issue exists leaves an error line naming it, for the owner to close. `old`'s legacy-id line
     (the cutover's) stays the body's first."""
-    t = writes.Target(w.api, w.b, read.meta)
+    t, task = writes.Target(w.api, w.b, read.meta), clean(task)
     node, number = writes.create(t, task["title"], body_of(task, old))
     try:
         item = writes.card(t, node, _links(w, read, {}, task))

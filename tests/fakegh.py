@@ -56,6 +56,11 @@ class Spec:
     labels: list[str] = field(default_factory=list[str])
 
 
+def stored(s: str) -> str:
+    """Text as GitHub keeps it: ESC becomes the two characters ^[."""
+    return s.replace("\x1b", "^[")
+
+
 class FakeGh:
     def __init__(self) -> None:
         self.fields: dict[str, dict[str, Any]] = {
@@ -229,7 +234,7 @@ class FakeGh:
     def _File(self, v: dict[str, Any]) -> dict[str, Any]:
         self.mutations += 1
         n = max([*self.issues, *self.prs], default=0) + 1
-        self.add(n, title=v["title"], body=v["body"], carded=False, created=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+        self.add(n, title=stored(v["title"]), body=stored(v["body"]), carded=False, created=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
         return {"data": {"createIssue": {"issue": {"id": f"I{n}", "number": n}}}}
 
     def _Card(self, v: dict[str, Any]) -> dict[str, Any]:
@@ -241,7 +246,7 @@ class FakeGh:
     def _Body(self, v: dict[str, Any]) -> dict[str, Any]:
         self.mutations += 1
         s = self._spec(v["id"])
-        s.title, s.body = v["title"], v["body"]
+        s.title, s.body = stored(v["title"]), stored(v["body"])
         return {"data": {"updateIssue": {"clientMutationId": None}}}
 
     def _Fields(self, v: dict[str, Any]) -> dict[str, Any]:
@@ -253,9 +258,10 @@ class FakeGh:
         ):
             f, value = by_id[v[fid]], v[val]
             if f["name"] not in self.drop:
-                s.fields[f["name"]] = (
-                    next(o["name"] for o in f["options"] if o["id"] == value) if key == "singleSelectOptionId" else int(value) if key == "number" else value
-                )
+                if key == "singleSelectOptionId":
+                    s.fields[f["name"]] = next(o["name"] for o in f["options"] if o["id"] == value)
+                else:
+                    s.fields[f["name"]] = int(value) if key == "number" else stored(value)
         for _, fid in re.findall(r"(\w+):clearProjectV2ItemFieldValue\(input:\{projectId:\$project,itemId:\$item,fieldId:\$(\w+)\}", self.query):
             if (name := by_id[v[fid]]["name"]) not in self.drop:
                 s.fields.pop(name, None)
