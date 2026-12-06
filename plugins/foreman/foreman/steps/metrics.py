@@ -67,7 +67,7 @@ def last_week(rows: list[dict[str, Any]]) -> tuple[dict[str, float | None], dict
 
 def per_task(p: Project) -> list[dict[str, Any]]:
     d = registry.backlog(p).load()
-    events = util.read_jsonl(p.state / "events.jsonl")
+    events = util.read_jsonl(p.events)
     stops = util.read_jsonl(p.state / "guard.jsonl")
     lock_uses = lock.uses(list(lock.declared(p.cfg)))
     out: list[dict[str, Any]] = []

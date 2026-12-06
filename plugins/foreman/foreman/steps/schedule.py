@@ -11,7 +11,7 @@ from ..providers import registry
 
 
 def _context(p: Project) -> tuple[list[backlog.Task], dict[str, str]]:
-    return backlog.tasks(registry.backlog(p).load()), recurring.closed_at(util.read_jsonl(p.state / "events.jsonl"))
+    return backlog.tasks(registry.backlog(p).load()), recurring.closed_at(util.read_jsonl(p.events))
 
 
 def run(p: Project, now: datetime | None = None) -> list[str]:

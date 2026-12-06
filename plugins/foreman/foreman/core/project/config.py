@@ -190,6 +190,11 @@ class Project:
         return self.state / "errors.jsonl"
 
     @property
+    def events(self) -> Path:
+        """The tasks' events: one line per step of a task's path, in time order."""
+        return self.state / "events.jsonl"
+
+    @property
     def scratch(self) -> Path:
         """The reviews' scratch folders' root."""
         return self.home / "scratch"

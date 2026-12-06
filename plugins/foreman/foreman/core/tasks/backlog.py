@@ -125,7 +125,7 @@ KINDS = ("planned", "built", "rejected", "conflict", "failing", "review", "sessi
 
 
 def event(p: Project, tid: str | None, text: str, kind: str = "other") -> None:
-    util.append_jsonl(p.state / "events.jsonl", {"time": util.now(), "task": tid, "text": text, "kind": kind})
+    util.append_jsonl(p.events, {"time": util.now(), "task": tid, "text": text, "kind": kind})
 
 
 class Event(TypedDict):
@@ -140,7 +140,7 @@ def history(p: Project, tid: str) -> list[Event]:
     """The events of a task in time order; a row without a kind (written before kinds) is `other`, never dropped."""
     return [
         {"at": str(r["time"]), "kind": r["kind"] if r.get("kind") in KINDS else "other", "text": str(r["text"])}
-        for r in util.read_jsonl(p.state / "events.jsonl")
+        for r in util.read_jsonl(p.events)
         if r.get("task") == tid
     ]
 
