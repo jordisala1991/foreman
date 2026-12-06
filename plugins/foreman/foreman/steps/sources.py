@@ -43,7 +43,7 @@ def _recurring(p: Project) -> list[str]:
     try:
         return schedule.run(p)
     except Exception as e:
-        util.log_exception(p.state / "errors.jsonl", "recurring", e)
+        util.log_exception(p.errors, "recurring", e)
         return []
 
 
@@ -54,7 +54,7 @@ def _poll(p: Project, exe: Path) -> list[str]:
     try:
         out = runsource.lines(exe, cursor)
     except runsource.SourceError as e:
-        util.log_error(p.state / "errors.jsonl", f"source {exe.name}", str(e))
+        util.log_error(p.errors, f"source {exe.name}", str(e))
         return []
     ids = (_signal(p, exe.name, ln, cursor_file) for ln in out)
     return [tid for tid in ids if tid]
@@ -104,7 +104,7 @@ def _on_task(p: Project, name: str, s: dict[str, Any]) -> None:
 
 
 def fail(p: Project, name: str, error: str, signal: object) -> None:
-    util.log_error(p.state / "errors.jsonl", f"source {name}", error, signal=signal)
+    util.log_error(p.errors, f"source {name}", error, signal=signal)
 
 
 ACTIONS = ("note", "reject", "accept", "done", "cancel")

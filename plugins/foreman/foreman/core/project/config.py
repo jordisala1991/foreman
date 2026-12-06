@@ -185,6 +185,11 @@ class Project:
         return self.home / "state"
 
     @property
+    def errors(self) -> Path:
+        """The loop's error lines: what a failed step, a refused call or a failed command left."""
+        return self.state / "errors.jsonl"
+
+    @property
     def scratch(self) -> Path:
         """The reviews' scratch folders' root."""
         return self.home / "scratch"
