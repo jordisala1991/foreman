@@ -13,15 +13,17 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
 
+STAMP = "%Y-%m-%d %H:%M:%S"  # the format of a now() stamp
+
 
 def now() -> str:
-    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    return datetime.now().strftime(STAMP)
 
 
 def age_s(stamp: str | None) -> float | None:
     """Seconds since a now() stamp; None when there is none or it does not parse."""
     try:
-        return time.time() - datetime.strptime(stamp or "", "%Y-%m-%d %H:%M:%S").timestamp()
+        return time.time() - datetime.strptime(stamp or "", STAMP).timestamp()
     except ValueError:
         return None
 
