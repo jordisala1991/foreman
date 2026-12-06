@@ -19,7 +19,6 @@ from foreman.core.project.config import Project
 from foreman.core.tasks import backlog
 from foreman.loop import tick
 from foreman.providers import registry as provider_registry
-from foreman.providers.backlogfile import BacklogFile
 from foreman.providers.claude import login
 from foreman.providers.claude.rows import ClaudeRows
 from foreman.providers.github.types import RateLimited, TransientError
@@ -169,26 +168,20 @@ class TestHealth:
     DOWN = "gh api graphql: error connecting to api.github.com"
 
     @pytest.mark.parametrize("error", [TransientError, RateLimited])
-    def test_a_check_that_meets_github_down_raises_instead_of_filing(self, error: type[TransientError]):
-        with mock.patch.object(health, "agents", side_effect=error(self.DOWN)), pytest.raises(error):
-            health.findings(self.p, NO_ROWS)
-
-    def test_a_github_outage_in_health_leaves_one_errors_line_and_no_task(self):
-        with mock.patch.object(BacklogFile, "load", side_effect=TransientError(self.DOWN)):
-            tick.tick(self.p)
+    def test_a_check_that_meets_github_down_is_logged_not_filed_and_the_others_are_kept(self, error: type[TransientError]):
+        other = checks.finding("other", "Other", "meaning", "detail")
+        with mock.patch.object(health, "agents", side_effect=error(self.DOWN)), mock.patch.object(health, "orphan_worktrees", return_value=[other]):
+            found = health.findings(self.p, NO_ROWS)
+        assert [f["title"] for f in found] == ["Other"]
         lines = [x for x in util.read_jsonl(self.p.state / "errors.jsonl") if x["step"] == "health"]
         assert len(lines) == 1
-        assert lines[0]["error"].startswith("TransientError(")
-        assert self.triage() == []
+        assert lines[0]["error"].startswith(f"{error.__name__}(")
 
-    def test_a_check_that_meets_github_down_does_not_skip_the_checks_after_it(self):
-        with (
-            mock.patch.object(health, "agents", side_effect=TransientError(self.DOWN)),
-            mock.patch.object(health, "loop_errors", return_value=[]) as later,
-            pytest.raises(TransientError),
-        ):
-            health.findings(self.p, NO_ROWS)
-        later.assert_called_once()
+    def test_a_github_outage_in_a_check_counts_toward_the_hour_finding(self):
+        self.episode(70, 'TransientError("gh api graphql: x")')
+        with mock.patch.object(health, "agents", side_effect=TransientError(self.DOWN)):
+            found = health.findings(self.p, NO_ROWS)
+        assert [f["title"] for f in found] == ["GitHub has been unavailable for over an hour"]
 
     def test_a_value_error_in_a_check_is_still_filed(self):
         with mock.patch.object(health, "agents", side_effect=ValueError("x")):

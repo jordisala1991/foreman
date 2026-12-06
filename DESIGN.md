@@ -1325,7 +1325,7 @@ loop dead (heartbeat older than 3 ticks; from outside the loop: `foreman health`
 transcript silent for `stuck_minutes`), agent blocked (stopped without finishing, from the recover step, or could not launch), orphan worktree,
 a repo that is not a git checkout and fm or Claude files in a repo (several repos only),
 tests failing on main (the test command on main's head, when it moves or every `ci_every_minutes`; one task per failing
-episode, from the first failing run until a pass, with the commit, the failing step and the output tail), loop step errors (GitHub being unavailable: one finding once it lasts over an hour; a check that meets GitHub being unavailable does not file «A health check fails»: the other checks run, then the pass raises to the tick, so it counts toward that hour).
+episode, from the first failing run until a pass, with the commit, the failing step and the output tail), loop step errors (GitHub being unavailable: one finding once it lasts over an hour; a check that meets GitHub being unavailable does not file «A health check fails»: its error is logged to errors.jsonl as a tick step's is, so it counts toward that hour, and the other checks' findings are kept).
 Every finding has three parts: what it means, the evidence fm gathered, and a hypothesis marked pending; none proposes a fix.
 
 `foreman watch` (FN-221, `foreman/steps/watch.py`) prints one line, with the task id and why, each time something starts
