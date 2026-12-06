@@ -21,6 +21,7 @@ from foreman.loop import tick
 from foreman.providers import registry as provider_registry
 from foreman.providers.claude import login
 from foreman.providers.claude.rows import ClaudeRows
+from foreman.providers.github.types import RateLimited, TransientError
 from foreman.providers.orca import hooks
 from foreman.providers.runner import NO_ROWS
 from foreman.services.delivery import check
@@ -163,6 +164,26 @@ class TestHealth:
         assert [f["title"] for f in checks.loop_errors(self.p)] == ["The loop's step «queue» fails"]
         self.episode(50, 'RateLimited("x")')
         assert [f["title"] for f in checks.loop_errors(self.p)] == ["The loop's step «queue» fails"]
+
+    DOWN = "gh api graphql: error connecting to api.github.com"
+
+    @pytest.mark.parametrize("error", [TransientError, RateLimited])
+    def test_a_check_that_meets_github_down_raises_instead_of_filing(self, error: type[TransientError]):
+        with mock.patch.object(health, "agents", side_effect=error(self.DOWN)), pytest.raises(error):
+            health.findings(self.p, NO_ROWS)
+
+    def test_a_github_outage_in_health_leaves_one_errors_line_and_no_task(self):
+        with mock.patch.object(health, "agents", side_effect=TransientError(self.DOWN)):
+            tick.tick(self.p)
+        lines = [x for x in util.read_jsonl(self.p.state / "errors.jsonl") if x["step"] == "health"]
+        assert len(lines) == 1
+        assert lines[0]["error"].startswith("TransientError(")
+        assert self.triage() == []
+
+    def test_a_value_error_in_a_check_is_still_filed(self):
+        with mock.patch.object(health, "agents", side_effect=ValueError("x")):
+            health.run(self.p, NO_ROWS)
+        assert [t["title"] for t in self.triage()] == ["A health check fails"]
 
 
 class TestMetrics:
