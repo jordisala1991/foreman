@@ -3,7 +3,7 @@ from ...core.project.config import Project
 from ...providers import registry
 from ...providers.runner import Rows
 from . import orca, repos
-from .checks import Finding, agents, answers_undelivered, finding, login_check, loop_dead, loop_errors, orphan_worktrees
+from .checks import Finding, agents, answers_undelivered, finding, github_down, login_check, loop_dead, loop_errors, orphan_worktrees
 from .main_tests import main_tests
 
 
@@ -23,6 +23,9 @@ def findings(p: Project, rows: Rows, outside: bool = False) -> list[Finding]:
         try:
             out += step()
         except Exception as e:
+            if github_down({"error": repr(e)}):
+                util.log_exception(p.state / "errors.jsonl", "health", e)
+                continue
             meaning = "A health check raised an exception, so its findings are missing."
             out.append(finding(f"health:{e!r}"[:80], "A health check fails", meaning, repr(e)))
     return out

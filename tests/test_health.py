@@ -21,6 +21,7 @@ from foreman.loop import tick
 from foreman.providers import registry as provider_registry
 from foreman.providers.claude import login
 from foreman.providers.claude.rows import ClaudeRows
+from foreman.providers.github.types import RateLimited, TransientError
 from foreman.providers.orca import hooks
 from foreman.providers.runner import NO_ROWS
 from foreman.services.delivery import check
@@ -163,6 +164,29 @@ class TestHealth:
         assert [f["title"] for f in checks.loop_errors(self.p)] == ["The loop's step «queue» fails"]
         self.episode(50, 'RateLimited("x")')
         assert [f["title"] for f in checks.loop_errors(self.p)] == ["The loop's step «queue» fails"]
+
+    DOWN = "gh api graphql: error connecting to api.github.com"
+
+    @pytest.mark.parametrize("error", [TransientError, RateLimited])
+    def test_a_check_that_meets_github_down_is_logged_not_filed_and_the_others_are_kept(self, error: type[TransientError]):
+        other = checks.finding("other", "Other", "meaning", "detail")
+        with mock.patch.object(health, "agents", side_effect=error(self.DOWN)), mock.patch.object(health, "orphan_worktrees", return_value=[other]):
+            found = health.findings(self.p, NO_ROWS)
+        assert [f["title"] for f in found] == ["Other"]
+        lines = [x for x in util.read_jsonl(self.p.state / "errors.jsonl") if x["step"] == "health"]
+        assert len(lines) == 1
+        assert lines[0]["error"].startswith(f"{error.__name__}(")
+
+    def test_a_github_outage_in_a_check_counts_toward_the_hour_finding(self):
+        self.episode(70, 'TransientError("gh api graphql: x")')
+        with mock.patch.object(health, "agents", side_effect=TransientError(self.DOWN)):
+            found = health.findings(self.p, NO_ROWS)
+        assert [f["title"] for f in found] == ["GitHub has been unavailable for over an hour"]
+
+    def test_a_value_error_in_a_check_is_still_filed(self):
+        with mock.patch.object(health, "agents", side_effect=ValueError("x")):
+            health.run(self.p, NO_ROWS)
+        assert [t["title"] for t in self.triage()] == ["A health check fails"]
 
 
 class TestMetrics:
