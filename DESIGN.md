@@ -587,7 +587,7 @@ The owner's chat for FN-140 (2026-11-21), one line each:
 - `decision.questions`: questions to the owner stay in foreman (answer/allow/deny, panel); while one is open the task's GitHub issue carries a label so the Board shows it.
 - `decision.port`: a backlog port with two implementations: the local file (projects without GitHub settings: the sandbox, the tests) and GitHub.
 - `decision.reading`: a cheap read each pass and a full read only on change; rate limits stop calls until the reset, never a retry loop; a list over its limit is an error, never a silent drop (the cheap read is replaced by FN-234's `decision.reading` below).
-- `decision.writing`: every write is read back; Status set on the Board; close = done, closed as not planned = canceled, duplicate = duplicate.
+- `decision.writing`: text written to an issue is cleaned of ANSI escapes and C0 controls but newline and tab (`issues.clean`), because GitHub stores ESC as `^[` and the read-back would differ; every write is read back; Status set on the Board; close = done, closed as not planned = canceled, duplicate = duplicate.
 - `decision.claim`: one loop (this Mac) owns the Board for now; multi-person claiming is out of scope.
 - `decision.panel`: the panel keeps its API and reads through the port; the Board is an extra view, not a replacement.
 - `decision.cutover`: one switch: open tasks become issues (their old id written in the issue), closed tasks stay in the old file kept read-only, then `foreman.toml` points fm at GitHub.

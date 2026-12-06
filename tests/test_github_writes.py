@@ -19,6 +19,8 @@ from foreman.providers.backlog import Backlog
 from foreman.providers.github.types import RateLimited
 
 CRITERIA = "## Acceptance criteria\n- c"
+TAIL = "FAIL a.test.ts\n\x1b[31m✗ expects 1\x1b[39m\n\x1b[2m2 failed\x1b[22m"  # a vitest tail with colour codes
+CLEANED = "FAIL a.test.ts\n✗ expects 1\n2 failed"
 
 
 @pytest.fixture
@@ -168,6 +170,24 @@ def test_a_write_that_did_not_stick(fake: FakeGh, e: Env):
     fake.drop = {"Status"}
     with pytest.raises(BacklogError, match="^TY-5: Status did not stick: wrote 'Ready', read back 'Backlog'$"):
         b.set_status("TY-5", "ready")
+    fake.drop = {"Blocked"}  # the text is cleaned before the write; a value that still did not stick is named
+    with pytest.raises(BacklogError, match="^TY-5: Blocked did not stick: wrote 'waits', read back None$"):
+        b.update("TY-5", blocked="\x1b[31mwaits\x1b[0m")
+
+
+def test_a_task_with_terminal_colours_files_and_reads_back(fake: FakeGh, e: Env):
+    b = registry.backlog(e.p)
+    tid = b.add("t", criteria="c", detail=TAIL)
+    assert fake.issues[int(tid.removeprefix("TY-"))].body == "## Acceptance criteria\n- c\n\n## Detail\n" + CLEANED
+    assert get(b.load(), tid)["detail"] == CLEANED
+
+
+def test_an_edit_with_terminal_colours_reads_back(fake: FakeGh, e: Env):
+    fake.add(5, body=CRITERIA, fields={"Status": "Backlog"})
+    b = registry.backlog(e.p)
+    b.update("TY-5", detail=TAIL, blocked="\x1b[31mwaits\x1b[0m")
+    assert fake.issues[5].body.endswith("## Detail\n" + CLEANED)
+    assert fake.issues[5].fields["Blocked"] == "waits"
 
 
 @pytest.mark.parametrize(

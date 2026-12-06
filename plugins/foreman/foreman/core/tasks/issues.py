@@ -5,6 +5,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
+from typing import cast
 
 from . import board
 from .backlog import CLOSED, STATUSES, Acceptance, BacklogError, Task
@@ -23,6 +24,7 @@ MAPPED = (
     )
 )
 SHOWN = ("goal", "criteria")
+CONTROL = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|[\x00-\x08\x0b-\x1f]")  # a CSI sequence, else a C0 control but tab and newline
 LEGACY_MARK = re.compile(r"<!-- foreman:legacy-id=[^>]*-->")
 
 
@@ -206,6 +208,22 @@ def joined(t: Task, local: Task) -> Task:
     if extra := local.get("acceptance"):
         out["acceptance"] = {**(t.get("acceptance") or {}), **extra}
     return out
+
+
+def clean(t: Task) -> Task:
+    """The task with ANSI escape sequences and C0 controls but tab and newline dropped from every text: GitHub keeps ESC as
+    `^[`, so the write and its read-back compare this task."""
+
+    def one(v: object) -> object:
+        if isinstance(v, str):
+            return CONTROL.sub("", v)
+        if isinstance(v, dict):
+            return {k: one(x) for k, x in cast(dict[str, object], v).items()}
+        if isinstance(v, list):
+            return [one(x) for x in cast(list[object], v)]
+        return v
+
+    return {k: one(v) for k, v in t.items()}
 
 
 def facets(t: Task) -> dict[str, object]:

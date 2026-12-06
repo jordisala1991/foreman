@@ -8,7 +8,7 @@ import pytest
 from foreman.core.tasks import backlog, board
 from foreman.core.tasks.backlog import BacklogError
 from foreman.core.tasks.ids import legacy_ids, number, task_id
-from foreman.core.tasks.issues import Issue, Linked, body_of, body_parts, fields_of, joined, split, stub, stuck, to_task
+from foreman.core.tasks.issues import Issue, Linked, body_of, body_parts, clean, fields_of, joined, split, stub, stuck, to_task
 
 
 @pytest.fixture(autouse=True)
@@ -23,6 +23,17 @@ def utc(monkeypatch: pytest.MonkeyPatch) -> Any:
 def issue(state: str = "OPEN", reason: str = "", **fields: str | int) -> Issue:
     closed = "2026-11-21T09:00:00Z" if state == "CLOSED" else ""
     return Issue(5, "t", "", state, reason, "2026-11-21T08:08:03Z", closed, None, (), dict(fields), True)
+
+
+def test_clean():
+    t = {
+        "title": "a\x1b[31mb\x1b[0m",
+        "detail": "x\x07y\x00z\rw\tv\nu",
+        "acceptance": {"goal": "\x1b[1mg", "criteria": "c"},
+        "blocked_by": ["TY-1"],
+    }
+    assert clean(t) == {"title": "ab", "detail": "xyzw\tv\nu", "acceptance": {"goal": "g", "criteria": "c"}, "blocked_by": ["TY-1"]}
+    assert clean(clean(t)) == clean(t)
 
 
 def test_body_parts():
