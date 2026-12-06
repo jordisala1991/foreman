@@ -160,7 +160,7 @@ def outage(lines: list[dict[str, Any]]) -> Finding | None:
 
 
 def loop_errors(p: Project) -> list[Finding]:
-    lines = util.read_jsonl(p.state / "errors.jsonl")
+    lines = util.read_jsonl(p.errors)
     out: list[Finding] = []
     for e in [e for e in lines if not github_down(e)][-50:]:
         if (util.age_s(e.get("time")) or 1e9) < 3600:

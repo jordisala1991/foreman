@@ -59,7 +59,7 @@ def tick(p: Project) -> None:
     try:
         rows = registry.rows(p)
     except providers.ConfigError as e:  # a bad [agents] runner: no agent step can run; health files it
-        util.log_error(p.state / "errors.jsonl", "runner", repr(e), trace="")
+        util.log_error(p.errors, "runner", repr(e), trace="")
         steps = [("health", lambda: health.run(p, NO_ROWS))]
     else:
         steps = [
@@ -85,7 +85,7 @@ def tick(p: Project) -> None:
             try:
                 step()
             except Exception as e:  # one broken step must not stop the others, health files it
-                util.log_exception(p.state / "errors.jsonl", name, e)
+                util.log_exception(p.errors, name, e)
 
 
 def run_pulls(p: Project) -> None:

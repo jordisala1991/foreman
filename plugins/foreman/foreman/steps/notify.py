@@ -25,7 +25,7 @@ def run(p: Project) -> None:
     util.write_json(file, found)
     for key, line in fresh.items():
         # a key of its own each time (one thread per key): a need that returns while its last command runs is not dropped; the entry goes when the command ends
-        util.start_background(f"{p.state}:notify:{key}:{time.time_ns()}", p.state / "errors.jsonl", lambda line=line: send(p, cmd, line), forget=True)
+        util.start_background(f"{p.state}:notify:{key}:{time.time_ns()}", p.errors, lambda line=line: send(p, cmd, line), forget=True)
 
 
 def send(p: Project, cmd: str, line: str) -> None:
@@ -38,4 +38,4 @@ def send(p: Project, cmd: str, line: str) -> None:
         detail = f"exited {r.code}: {r.err.strip()[:200]}"
     except (proc.ProcError, ValueError) as e:  # ValueError: a command that cannot be split
         detail = str(e)
-    util.log_error(p.state / "errors.jsonl", f"notify {cmd}", "notify command failed", trace=detail)
+    util.log_error(p.errors, f"notify {cmd}", "notify command failed", trace=detail)

@@ -83,7 +83,7 @@ def gate_merge(p: Project, i: dict[str, Any]) -> bool:
         step = decide.merge_gate(c, head, main_head, int(i.get("failure_streak") or 0), as_today)
         if step != "check" or not first:
             break
-        t = util.start_background(check.tests_key(p), p.state / "errors.jsonl", lambda: merged_guarded(p, tid))
+        t = util.start_background(check.tests_key(p), p.errors, lambda: merged_guarded(p, tid))
         if t is None:
             return False
         t.join(util.BACKGROUND_WAIT_S)
@@ -120,7 +120,7 @@ def queue_one(p: Project, i: dict[str, Any], rows: Rows) -> None:
     c: dict[str, Any] = i.get("check") or {}
     ci = why if i.get("pr") else None  # CI moves without head or main moving
     if decide.checks_again(c, head, main_head, ci):
-        t = util.start_background(check.tests_key(p), p.state / "errors.jsonl", lambda: check_guarded(p, i["id"], ci))
+        t = util.start_background(check.tests_key(p), p.errors, lambda: check_guarded(p, i["id"], ci))
         if t is None:
             return
         t.join(util.BACKGROUND_WAIT_S)
