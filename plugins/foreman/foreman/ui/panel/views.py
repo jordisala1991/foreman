@@ -87,7 +87,7 @@ def state(p: Project) -> Obj:
     all_tasks = backlog.tasks(d)
     recent = [i for i in all_tasks if i["status"] not in backlog.CLOSED or (i.get("closed") or "") >= since]
     shown = [recurring.shown(taskrepo.shown(tasktypes.shown(with_session(p, i, rows), all_tasks), all_tasks, p.several)) for i in recent]
-    events = util.read_jsonl(p.state / "events.jsonl")[-20:][::-1]
+    events = util.read_jsonl(p.events)[-20:][::-1]
     repos: Obj = {"repos": p.repo_keys} if p.several else {}
     return {"name": p.name, "paused": p.paused or None, "loop": loop_beat(p), "tasks": shown, "questions": d["decisions"], "events": events, **repos}
 
@@ -107,7 +107,7 @@ def task(p: Project, tid: str) -> Obj:
         shown["description"] = evidence.relink(text, urls)
     return {
         "task": shown,
-        "events": [e for e in util.read_jsonl(p.state / "events.jsonl") if e.get("task") == tid][::-1],
+        "events": [e for e in util.read_jsonl(p.events) if e.get("task") == tid][::-1],
         "questions": [q for q in d["decisions"] + [r for r in d["decisions_resolved"] if "answer" in r] if q.get("task") == tid],
         "cost": {"usd": c["usd"], "minutes": c["minutes"]},
     }
