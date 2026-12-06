@@ -147,7 +147,7 @@ def text(o: dict[str, Any], key: str, what: str) -> str:
 
 def whole(o: dict[str, Any], key: str, what: str) -> int:
     v = o.get(key)
-    if not isinstance(v, int) or isinstance(v, bool):
+    if not util.is_whole(v):
         raise ProviderError(f"gh api graphql: unexpected {what} {o!r}"[:300])
     return v
 

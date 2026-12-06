@@ -63,7 +63,7 @@ def _check_trigger(where: str, t: dict[str, Any]) -> None:
     if "every_merges" not in t and "every" not in t:
         raise ValueError(f"{where} needs every_merges or every")
     merges = t.get("every_merges")
-    if "every_merges" in t and (not isinstance(merges, int) or isinstance(merges, bool) or merges < 1):
+    if "every_merges" in t and (not util.is_whole(merges) or merges < 1):
         raise ValueError(f"{where} every_merges is a whole number of 1 or more")
     if "every" in t and interval(t["every"]) is None:
         raise ValueError(f"{where} every: {t['every']!r} is not an interval (a number and h, d or w: 12h, 7d, 2w)")
@@ -72,7 +72,7 @@ def _check_trigger(where: str, t: dict[str, Any]) -> None:
 def _check_lens(where: str, t: dict[str, Any]) -> None:
     for k in ("max_steps", "max_lines"):
         v = t.get(k, 1)
-        if not isinstance(v, int) or isinstance(v, bool) or v < 1:
+        if not util.is_whole(v) or v < 1:
             raise ValueError(f"{where} {k} is a whole number of 1 or more")
     if not any(k in t for k in LENS[:3]):
         return

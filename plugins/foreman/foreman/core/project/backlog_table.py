@@ -45,7 +45,7 @@ def board(raw: object) -> Board:
     if not isinstance(repo, str) or not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
         raise ValueError('[backlog] repo is "owner/name"')
     number = table.get("project")
-    if not isinstance(number, int) or isinstance(number, bool) or number < 1:
+    if not util.is_whole(number) or number < 1:
         raise ValueError("[backlog] project is the Board's number (a whole number of 1 or more)")
     owner = table.get("owner", repo.split("/")[0])
     if not isinstance(owner, str) or not owner:
