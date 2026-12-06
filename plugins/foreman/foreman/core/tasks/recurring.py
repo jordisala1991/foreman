@@ -6,12 +6,12 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from ... import util
 from ..project.recurring_table import interval
 from . import backlog, subtasks
 from .backlog import Task
 
 SOURCE = "recurring:"
-STAMP = "%Y-%m-%d %H:%M:%S"
 CLOSING = ("→ done", "→ canceled", "→ duplicate")
 
 
@@ -47,8 +47,8 @@ def status(entry: dict[str, Any], tasks: list[Task], closed: dict[str, str], see
     open_ = next((i["id"] for i in mine if i["status"] not in backlog.CLOSED), "")
     since = max([seen, *(closed[i["id"]] for i in mine if i["id"] in closed)])
     if (span := interval(entry["every"])) is not None:
-        due = (datetime.strptime(since, STAMP) + span).strftime(STAMP)
-        return Status(open_, since, [], 0, due, not open_ and now.strftime(STAMP) >= due)
+        due = (datetime.strptime(since, util.STAMP) + span).strftime(util.STAMP)
+        return Status(open_, since, [], 0, due, not open_ and now.strftime(util.STAMP) >= due)
     filed = {i["id"] for i in tasks if name_of(i)}  # an entry's task, whose subtasks (a chain's steps) are no merges either
     merged = [i for i in tasks if i["status"] == "done" and not name_of(i) and i.get("parent") not in filed]
     merged = [i for i in merged if not subtasks.of(tasks, i["id"]) and closed.get(i["id"], "") > since]
@@ -60,6 +60,6 @@ def status(entry: dict[str, Any], tasks: list[Task], closed: dict[str, str], see
 def covers(entry: dict[str, Any], st: Status, now: datetime) -> str:
     """The last lines of the filed task's detail: what it covers."""
     if entry["every"]:
-        return f"Covers the period from {st.since} to {now.strftime(STAMP)}."
+        return f"Covers the period from {st.since} to {now.strftime(util.STAMP)}."
     lines = "\n".join(f"- {i['id']}: {i['title']}" for i in st.merged)
     return f"Covers the tasks merged since {st.since}:\n{lines}"

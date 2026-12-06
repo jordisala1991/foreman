@@ -25,7 +25,7 @@ def run(p: Project, now: datetime | None = None) -> list[str]:
         for name in [n for n in seen if n not in entries]:
             del seen[name]  # a removed entry stops, and a re-added one starts afresh
         for name in entries:
-            seen.setdefault(name, now.strftime(recurring.STAMP))
+            seen.setdefault(name, now.strftime(util.STAMP))
         tasks, closed = _context(p)
         due = [(e, st) for e in entries.values() if (st := recurring.status(e, tasks, closed, seen[e["name"]], now)).due]
     filed = [registry.backlog(p).add(e["title"], status="triage" if e["triage"] else "backlog", **_fields(e, st, now)) for e, st in due]
@@ -55,7 +55,7 @@ def rows(p: Project, now: datetime | None = None) -> list[dict[str, Any]]:
     tasks, closed = _context(p)
     out: list[dict[str, Any]] = []
     for e in entries.values():
-        st = recurring.status(e, tasks, closed, seen.get(e["name"], now.strftime(recurring.STAMP)), now)
+        st = recurring.status(e, tasks, closed, seen.get(e["name"], now.strftime(util.STAMP)), now)
         trigger = f"every {e['every_merges']} merges" if e["every_merges"] else f"every {e['every']}"
         c = chains.progress(tasks, next(t for t in tasks if t["id"] == st.open)) if st.open else None
         out.append(

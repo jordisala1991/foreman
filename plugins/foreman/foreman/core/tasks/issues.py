@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import cast
 
+from ... import util
 from . import board
 from .backlog import CLOSED, STATUSES, Acceptance, BacklogError, Task
 from .ids import task_id
@@ -112,7 +113,7 @@ def to_task(i: Issue, prefix: str, legacy: Mapping[str, int]) -> Task:
         "blocked": str(f.get("Blocked", "")),
         "detail": detail,
         "priority": str(f.get("Priority", "none")),
-        "created": _local(i.created, "%Y-%m-%d %H:%M:%S"),
+        "created": _local(i.created, util.STAMP),
     }
     if i.closed:
         t["closed"] = _closed(i.closed)
@@ -156,7 +157,7 @@ def stub(b: Linked, prefix: str, legacy: Mapping[str, int]) -> Task:
         "detail": "",
         "priority": "none",
         "blocked": "",
-        "created": _local(b.created, "%Y-%m-%d %H:%M:%S"),
+        "created": _local(b.created, util.STAMP),
         "closed": _closed(b.closed),
     }
 
