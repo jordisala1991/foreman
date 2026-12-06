@@ -11,7 +11,7 @@ import traceback
 from collections.abc import Callable, Generator
 from datetime import datetime
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, TypeGuard, cast
 
 STAMP = "%Y-%m-%d %H:%M:%S"  # the format of a now() stamp
 
@@ -105,6 +105,11 @@ def json_object(v: object) -> dict[str, Any] | None:
 def json_list(v: object) -> list[Any]:
     """The JSON value as a list; [] when it is anything else."""
     return cast(list[Any], v) if isinstance(v, list) else []
+
+
+def is_whole(v: object) -> TypeGuard[int]:
+    """A whole number: an int that is not a bool (bool is an int in Python)."""
+    return isinstance(v, int) and not isinstance(v, bool)
 
 
 BACKGROUND_WAIT_S = 20  # how long a tick waits for slow work (minutes of tests) before going on without it

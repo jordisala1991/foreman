@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from foreman import util
 
 
@@ -33,3 +35,8 @@ def test_log_exception_writes_repr_and_the_last_2000_characters_of_the_traceback
     assert first["trace"].endswith("x" * 100 + "\n")
     assert second["trace"].startswith("Traceback")
     assert second["trace"].endswith("ValueError: short\n")
+
+
+@pytest.mark.parametrize(("v", "whole"), [(True, False), (1, True), (1.0, False), ("1", False), (None, False)])
+def test_is_whole(v: object, whole: bool):
+    assert util.is_whole(v) is whole

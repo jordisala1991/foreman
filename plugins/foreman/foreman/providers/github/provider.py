@@ -25,7 +25,7 @@ PUSH_TIMEOUT = 20  # seconds for a push
 
 def _field[T](o: dict[str, Any], key: str, kind: type[T], what: str) -> T:
     v = o.get(key)
-    if not isinstance(v, kind) or (kind is int and isinstance(v, bool)):
+    if not isinstance(v, kind) or (kind is int and not util.is_whole(v)):
         raise ProviderError(f"{what}: `{key}` should be {kind.__name__}, gh gave {v!r}")
     return v
 

@@ -24,6 +24,6 @@ def legacy_ids(raw: object) -> dict[str, int]:
     if raw is None:
         return {}
     o = util.json_object(raw)
-    if o is None or not all(isinstance(n, int) and not isinstance(n, bool) for n in o.values()):
+    if o is None or not all(util.is_whole(n) for n in o.values()):
         raise BacklogError(f"legacy-ids.json: expected an object of id → issue number, found {raw!r}"[:300])
     return {str(k): int(v) for k, v in o.items()}
