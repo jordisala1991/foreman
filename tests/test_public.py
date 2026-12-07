@@ -124,6 +124,7 @@ class TestGate:
         assert not origin_has(g, branch)
         assert g.calls("pr", "create") == []
         assert "TY-1: add retry" in events(g, tid)
+        assert (i.get("failures", 0), i.get("failure_streak", 0)) == (0, 0)  # the cap for failing tests and CI is not spent
         # the agent rewords it and delivers again: it goes out
         git(Path(i["worktree"]), "commit", "--amend", "-qm", "Add retry")
         deliver(g, tid)
@@ -150,6 +151,9 @@ class TestGate:
         assert "TY-3" in blocked and "title" in blocked
         assert not origin_has(g, "refs/heads/" + g.e.task(tid)["branch"])
         assert g.calls("pr", "create") == []
+        assert "cancel the task and file it again" in blocked  # what clears it: a running task's title cannot be edited
+        with pytest.raises(SystemExit, match="already has the old text"):
+            fm(g.e.home, "edit", tid, "--title", "Fix the upload regression")
 
 
 class TestBacklogSetup:

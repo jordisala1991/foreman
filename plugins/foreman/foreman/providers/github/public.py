@@ -2,8 +2,8 @@
 gets. Nothing the loop sends names a task or carries factory text: the branch is a slug of the title, the PR's title and
 merge subject are the task's title, its body the goal; no report, evidence, review or close comment goes out. Every exit
 (`push`, `publish`, `describe`, `merge`) first scans what would leave: a task ID or local path in the title, goal or branch
-name blocks the task (`Permanent`: only the owner can change them); in a commit message of the branch, it is a `Leak`
-the agent rewords."""
+name blocks the task (`Permanent`: the owner cancels it and files it again, as a running task's title cannot be edited);
+in a commit message of the branch, it is a `Leak` the agent rewords."""
 
 from pathlib import Path
 
@@ -28,7 +28,7 @@ class PublicGitHub(GitHub):
         prefix, home = self.p.get("project", "prefix"), str(Path.home())
         for what, text in (("title", change.title), ("description", change.goal or change.title), ("branch name", change.branch)):
             if line := outgoing.leak(text, prefix, home):
-                raise Permanent(f"public mode: the {what} has «{line}», a task ID or a local path: change the task and unblock it")
+                raise Permanent(f"public mode: the {what} has «{line}», a task ID or a local path: cancel the task and file it again without it")
         for message in self.repo.commit_messages(self.p.get("project", "main"), change.branch):
             if line := outgoing.leak(message, prefix, home):
                 raise Leak(line)

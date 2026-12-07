@@ -116,7 +116,7 @@ def queue_one(p: Project, i: dict[str, Any], rows: Rows) -> None:
         registry.backlog(p).update(i["id"], review_for=closed)
     pull, why = pulls.prepare(p, i, head)  # on ok, `why` is the CI result read now
     if pull == "leak":
-        return_to_agent(p, i["id"], "failing", why)
+        return_to_agent(p, i["id"], "leak", why)
         return
     if pull == "wait":
         return
