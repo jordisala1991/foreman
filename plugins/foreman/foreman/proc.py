@@ -58,17 +58,20 @@ def run_allowing(
     except OSError as e:
         raise ProcError(f"{_name(args)}: could not start: {e.strerror or e}") from e
     t0, stdin = time.monotonic(), input
-    while True:
-        try:
-            out, err = p.communicate(stdin, timeout=POLL_S)
-            return Result(p.returncode, out, err)
-        except subprocess.TimeoutExpired:
-            stdin = None
-            if time.monotonic() - t0 > (seconds := limit()):
-                with contextlib.suppress(ProcessLookupError):
-                    os.killpg(p.pid, signal.SIGKILL)
-                p.wait()  # the pipes are not read again: a grandchild may still hold them
-                raise ProcError(f"{_name(args)}: timed out after {seconds:g}s", timed_out=True) from None
+    try:
+        while True:
+            try:
+                out, err = p.communicate(stdin, timeout=POLL_S)
+                return Result(p.returncode, out, err)
+            except subprocess.TimeoutExpired:
+                stdin = None
+                if time.monotonic() - t0 > (seconds := limit()):
+                    raise ProcError(f"{_name(args)}: timed out after {seconds:g}s", timed_out=True) from None
+    finally:  # past the limit, or the caller interrupted, or `limit` raised: the group goes, as with subprocess.run
+        if p.poll() is None:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(p.pid, signal.SIGKILL)
+            p.wait()  # the pipes are not read again: a grandchild may still hold them
 
 
 def run_json(args: Sequence[str], *, cwd: Path | None = None, timeout: float = 60, env: Mapping[str, str] | None = None, input: str | None = None) -> object:

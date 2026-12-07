@@ -46,6 +46,23 @@ class TestRunAllowing:
             time.sleep(0.1)
         pytest.fail("the child of the killed program is still running")
 
+    def test_a_limit_that_raises_kills_the_program_too(self, tmp_path: Path):
+        pid_file = tmp_path / "pid"
+
+        def limit() -> float:
+            raise KeyboardInterrupt
+
+        with pytest.raises(KeyboardInterrupt):
+            proc.run_allowing(["sh", "-c", f"echo $$ > {pid_file}; sleep 30"], limit)
+        pid = int(pid_file.read_text())
+        for _ in range(50):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.1)
+        pytest.fail("the program of the interrupted call is still running")
+
 
 class TestRunJson:
     def test_json_output_is_parsed_whatever_the_exit_code(self):
