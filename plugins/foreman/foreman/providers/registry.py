@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 
+from ..core.project import backlog_table
 from ..core.project.backlog_table import Board
 from ..core.project.config import Project
 from ..core.rules import decide
@@ -19,6 +20,7 @@ from .github import cutover as moving
 from .github.api import STOP_FILE, Api
 from .github.backlog import GitHubBacklog
 from .github.provider import GitHub
+from .github.public import PublicGitHub
 from .gitrepo import GitRepo
 from .local import Local
 from .orca.sessions import Orca
@@ -54,6 +56,7 @@ def setup_board(p: Project) -> list[str]:
     """`foreman backlog setup`: makes the project's Board fm's; one line per change."""
     if p.board is None:
         raise ConfigError("no [backlog] table in foreman.toml")
+    refuse_public(p, p.board)
     return board.setup(p.board, Api(p.state / STOP_FILE))
 
 
@@ -61,7 +64,14 @@ def cutover(p: Project, b: Board, dry_run: bool) -> Iterator[str]:
     """`foreman backlog cutover`: the old file's open tasks onto the Board `b`, then foreman.toml points at it."""
     if p.board is not None:
         raise ConfigError("[backlog] is already in foreman.toml: the backlog is on GitHub")
+    refuse_public(p, b)
     return moving.run(p, b, BacklogFile(p).load, dry_run)
+
+
+def refuse_public(p: Project, b: Board) -> None:
+    """A public project's backlog stays off its own repo: its issues would be public."""
+    if p.public and backlog_table.is_repo(b, repo(p).remote_url(p.remote)):
+        raise ConfigError(f"[project] public = true: the backlog in {b.repo}'s issues would be public; use another, private repo, or the local file")
 
 
 @contextmanager
@@ -108,7 +118,7 @@ def detect(p: Project) -> str:
 def get(p: Project) -> Provider:
     """The project's provider; a clear ConfigError on an unknown provider, merge or pr value."""
     name = p.get("merge", "provider")
-    providers: dict[str, type[Provider]] = {"local": Local, "github": GitHub}
+    providers: dict[str, type[Provider]] = {"local": Local, "github": PublicGitHub if p.public else GitHub}
     if name == "auto":
         name = detect(p)
     if name == "github" and p.remote == "none":

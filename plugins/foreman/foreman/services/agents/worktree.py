@@ -19,7 +19,7 @@ class PostCreateError(Exception):
 
 
 def worktree(p: Project, i: dict[str, Any]) -> tuple[Path, str]:
-    branch = f"{p.get('project', 'branch_prefix')}{i['id'].lower()}"
+    branch = i.get("branch") or registry.get(p).branch_name(i["id"], i["title"])
     wt = p.path("worktrees") / i["id"].lower()
     if not wt.exists():
         wt.parent.mkdir(parents=True, exist_ok=True)

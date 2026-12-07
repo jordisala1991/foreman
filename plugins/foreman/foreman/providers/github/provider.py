@@ -101,9 +101,13 @@ class GitHub(Provider):
         url = self.run("gh", *args, *(["--draft"] if draft else [])).out.strip().splitlines()[-1]
         return Published(int(url.rstrip("/").rsplit("/", 1)[-1]), url, draft)
 
-    @staticmethod
-    def title(change: Change) -> str:
+    def title(self, change: Change) -> str:
+        """The PR's title."""
         return f"{change.id}: {change.title}"
+
+    def subject(self, change: Change) -> str:
+        """The merge commit's subject (squash or merge)."""
+        return f"Merge {change.id}: {change.title}"
 
     def body(self, change: Change) -> str:
         r = self.run("gh", "pr", "view", str(change.pr), "--json", "body")
@@ -152,7 +156,7 @@ class GitHub(Provider):
         return self.view(change).state == "OPEN"
 
     def close(self, change: Change, text: str) -> None:
-        self.run("gh", "pr", "close", str(change.pr), "--comment", text)
+        self.run("gh", "pr", "close", str(change.pr), *(["--comment", text] if text else []))
 
     def _ci_cache(self) -> dict[str, Any]:
         return util.read_json(self.p.state / CI_FILE, {})
@@ -209,7 +213,7 @@ class GitHub(Provider):
         merged it yet, a marker that the merge was requested, so it is not requested twice."""
         v = self.view(change)
         if v.state != "MERGED":
-            msg = ["--subject", f"Merge {change.id}: {change.title}"] if strategy != "rebase" else []
+            msg = ["--subject", self.subject(change)] if strategy != "rebase" else []
             self.run("gh", "pr", "merge", str(change.pr), f"--{strategy}", *msg)
             v = self.view(change)
         return self.merge_commit(change, v) if v.state == "MERGED" else f"pr-{change.pr}-merge-requested"

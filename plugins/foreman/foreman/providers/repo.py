@@ -55,6 +55,10 @@ class Repo(Protocol):
         """How many commits `branch` has that `base` has not."""
         ...
 
+    def commit_messages(self, base: str, branch: str) -> list[str]:
+        """The full message of each commit in `base..branch`."""
+        ...
+
     def diff_stat(self, base: str, branch: str) -> list[FileDiff]:
         """The files `branch` changes since it left `base`."""
         ...

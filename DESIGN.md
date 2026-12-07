@@ -25,7 +25,8 @@ Python stdlib only (3.11+, `tomllib`); the panel is React/Vite source in `panel/
 ## A project
 
 A *home* folder: `foreman.toml` (the owner's settings), `backlog.json`, `state/`, `worktrees/`, optional `sources/`.
-`foreman.toml` points to the repo (`[project] repo`, `main`, `prefix`, `branch_prefix`). The registry
+`foreman.toml` points to the repo (`[project] repo`, `main`, `prefix`, `branch_prefix`; `public = true` for a public repo,
+off by default: «GitHub provider»). The registry
 (`~/.config/foreman/projects.json` or `$FOREMAN_REGISTRY`) lists the homes the loop and the panel serve. Several repos are
 `[repos.<key>]` tables (`path`, `main`) instead of `[project] repo` (both forms: fm refuses). A project owns its home, every repo, its worktrees
 folder and the umbrella folder set in `[project] umbrella` (explicit, never guessed). A command finds its project by `--project
@@ -853,6 +854,16 @@ only push fm makes besides the task branch (agents may not: guard `push-evidence
 `?raw=true` blob URLs and the panel serves them at `/evidence`. Conflicts with main go back to the responsible agent once accepted, also when the merge itself is refused for a conflict after acceptance: the acceptance is carried over as `resolving`, and the resolved tip merges without a new accept unless its review leaves findings open or its checks fail. Out of
 scope: reading approvals or comments from GitHub, merge queues, other platforms.
 
+**Public mode** (`[project] public = true`, FN-577): `registry.get` picks `PublicGitHub` (`providers/github/public.py`),
+the one place that says what a public repo gets; no `if public` elsewhere. The branch is `branch_prefix` + a slug of the
+title + a 3-letter tag of the id (`core/review/outgoing.py`); the PR title and the merge subject are the task's title;
+the PR body is the goal alone (no report, footer or review line); nothing goes to `foreman-evidence`; the verdict is not
+posted (it stays in fm: `show`, the panel); a cancel closes the PR without a comment. Before every push, PR, description
+and merge the class scans what would leave for the task-ID pattern (`PREFIX-<n>`, any case) and local paths (`/Users/`,
+the home folder): a hit in a commit message of the branch is a `Leak`, and the task goes back to its agent as a failing
+check with the line (`pulls.prepare`); a hit in the title, goal or branch name blocks the task for the owner (the agent
+cannot change them). `foreman backlog setup` and `cutover` refuse a Board whose repo is the project's own remote.
+
 ## Recurring tasks
 
 `[[recurring]]` tables in `foreman.toml` (strict: `foreman/core/project/recurring_table.py`; any other key, both triggers, neither or a bad interval is refused at load, naming the table and the key). Each has `name`, `title`, one trigger, and the fields `foreman add` takes (`goal`, `criteria`, `detail`, `model`, `effort`, `type`), plus `triage` (true by default).
@@ -1040,7 +1051,7 @@ test = "make build"
 | `provider`, `strategy`, `pr`, `test`, `autonomy` | `[repos.K.merge]` | as `[merge]` | same values and meaning as `[merge]` |
 | `large_lines`, `[repos.K.risk.high]`, `[repos.K.risk.medium]` | `[repos.K.risk]` | as `[risk]` | as `[risk]`; patterns relative to the repo's root, as diff paths are |
 
-- Project-wide only, never in a repo table: `[project]` (`name`, `prefix`, `branch_prefix`, `worktrees`, `umbrella`,
+- Project-wide only, never in a repo table: `[project]` (`name`, `prefix`, `branch_prefix`, `public`, `worktrees`, `umbrella`,
   `foreman`), `[agents]` (slots, models, `claude`, `runner`, settings), `[guard]`, `[health]`, `[resources.*]`. `[merge]` and
   `[risk]` stay as the defaults for every repo.
 - **A setting given at both levels: the repo's wins, key by key; absent there, the project's; absent there, fm's

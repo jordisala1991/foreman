@@ -51,3 +51,9 @@ def board(raw: object) -> Board:
     if not isinstance(owner, str) or not owner:
         raise ValueError("[backlog] owner is the Board owner's login (a non-empty text)")
     return Board(repo, owner, number)
+
+
+def is_repo(b: Board, url: str) -> bool:
+    """Is `url` (a git remote's) the GitHub repo whose issues hold the backlog `b`? Case does not matter."""
+    m = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url)
+    return m is not None and m.group(1).lower() == b.repo.lower()
