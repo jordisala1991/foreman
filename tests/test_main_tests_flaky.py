@@ -2,13 +2,16 @@
 
 import json
 from pathlib import Path
+from unittest import mock
 
+import pytest
 from fakerepo import FakeRepo
 from helpers import Env
 
 from foreman.core.tasks import backlog
 from foreman.providers import registry
 from foreman.providers.runner import NO_ROWS
+from foreman.services.delivery import check
 from foreman.steps import watch
 from foreman.steps.health import health, main_tests
 
@@ -67,3 +70,19 @@ def test_a_flaky_step_is_filed_as_one_task(fake_git: FakeRepo, tmp_path: Path):
     health.run(e.p, NO_ROWS)
     (t,) = [i for i in backlog.tasks(registry.backlog(e.p).load()) if i["status"] == "triage"]
     assert t["title"].startswith("Flaky check on main: ")
+
+
+def test_an_inconclusive_run_is_no_finding(fake_git: FakeRepo, monkeypatch: pytest.MonkeyPatch):
+    e = setup(fake_git, "true")
+    monkeypatch.setattr(check, "tests_at", mock.Mock(return_value=(check.INCONCLUSIVE, "waiting")))
+    assert main_tests.main_tests(e.p) == []
+    assert not (e.home / "state/ci.json").exists()
+    assert main_tests.main_tests(e.p, run=False) == []
+
+
+def test_a_failure_whose_rerun_is_inconclusive_writes_nothing(fake_git: FakeRepo, monkeypatch: pytest.MonkeyPatch):
+    e = setup(fake_git, "true")
+    results = iter([("fail", "boom"), (check.INCONCLUSIVE, "waiting")])
+    monkeypatch.setattr(check, "tests_at", mock.Mock(side_effect=results))
+    assert main_tests.main_tests(e.p) == []
+    assert not (e.home / "state/ci.json").exists()

@@ -1,4 +1,6 @@
+import os
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -24,6 +26,25 @@ class TestRun:
         with pytest.raises(proc.ProcError, match="timed out after 0.001s") as c:  # over at once: no real wait, the program is killed
             proc.run([sys.executable, "-c", "import time; time.sleep(5)"], timeout=0.001)
         assert c.value.timed_out
+
+
+class TestRunAllowing:
+    def test_the_allowance_extends_the_limit(self):
+        r = proc.run_allowing([sys.executable, "-c", "import time; time.sleep(2)"], lambda: 3.0)
+        assert r.code == 0
+
+    def test_a_timeout_kills_the_children_too(self, tmp_path: Path):
+        pid_file = tmp_path / "pid"
+        with pytest.raises(proc.ProcError, match="timed out after 0.5s"):
+            proc.run_allowing(["sh", "-c", f"sleep 30 & echo $! > {pid_file}; wait"], lambda: 0.5)
+        pid = int(pid_file.read_text())
+        for _ in range(50):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.1)
+        pytest.fail("the child of the killed program is still running")
 
 
 class TestRunJson:

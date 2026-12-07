@@ -22,6 +22,9 @@ def merged_check(p: Project, tid: str) -> None:
     if r.conflicts(main_head, head):
         return
     tests, out = check.tests_at(p, main_head, tid.lower(), merge=head)
+    if tests == check.INCONCLUSIVE:  # nothing stored: the merge step runs the merged check again
+        backlog.event(p, tid, f"merged check inconclusive, run again: {out}")
+        return
     c: dict[str, Any] = backlog.get(registry.backlog(p).load(), tid).get("check") or {}
     if c.get("head") != head:
         return

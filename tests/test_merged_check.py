@@ -6,6 +6,7 @@ import json
 import tempfile
 import threading
 from pathlib import Path
+from unittest import mock
 
 import pytest
 from helpers import Env, fm, git
@@ -64,6 +65,17 @@ class TestMerged:
         assert self.runs() == 3
         i = e.task(tid)
         assert (i["status"], i["check"]["merged_with"]) == ("done", moved)
+
+    def test_an_inconclusive_run_stores_nothing(self, monkeypatch: pytest.MonkeyPatch):
+        """A run killed while it waited for a lock is no verdict: the stored check stays, and the next tick runs it again."""
+        e = self.env("true")
+        (tid,) = self.deliver(e, {"a.py": "a\n"})
+        stored = e.task(tid)["check"]
+        monkeypatch.setattr(check, "tests_at", mock.Mock(return_value=(check.INCONCLUSIVE, "waiting")))
+        mergecheck.merged_check(e.p, tid)
+        assert check.check(e.p, tid) == stored
+        assert e.task(tid)["check"] == stored
+        assert "inconclusive" in events(e, tid)[-1]
 
     def test_autonomy_path_checks_merged_too(self):
         e = self.env(autonomy="low")
