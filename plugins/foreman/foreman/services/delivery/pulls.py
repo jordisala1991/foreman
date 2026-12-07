@@ -1,6 +1,7 @@
 """Pull requests (the loop's side: the loop pushes the task branches, the agents never do).
 `running` and `sync` push a running task's new commits and, once it has some, gives it a draft PR (`[merge] pr = draft`);
-`prepare` pushes a delivered branch if needed and makes sure it has its PR; `deliver` marks it ready and posts the verdict as a PR review.
+`prepare` pushes a delivered branch if needed and makes sure it has its PR (in public mode, a commit message that may not
+go out stops both: `prepare` says so, `sync` waits for the delivery); `deliver` marks it ready and posts the verdict as a PR review.
 Every function calls the provider's operations whatever the platform; the local provider answers each as a no-op, and
 a task with no PR (`publish` returned nothing) has nothing to deliver to."""
 
@@ -11,7 +12,7 @@ from typing import Any
 
 from ... import providers, util
 from ...core.project.config import Project
-from ...core.review import describe, evidence, inline, reviews, verdict
+from ...core.review import describe, evidence, inline, outgoing, reviews, verdict
 from ...core.review.inline import Review
 from ...core.review.verdict import Case, Finding
 from ...core.rules import decide
@@ -61,20 +62,27 @@ def sync(p: Project, i: dict[str, Any]) -> None:
     if not head or not commits_of(p, i["branch"]):
         return
     change = change_of(i, head)
-    if not provider.pushed(change):
-        provider.push(change)
-    if providers.pr_mode(p) == "draft" and not i.get("pr"):
-        _open(p, provider, i, head, True)
+    try:
+        if not provider.pushed(change):
+            provider.push(change)
+        if providers.pr_mode(p) == "draft" and not i.get("pr"):
+            _open(p, provider, i, head, True)
+    except providers.Leak:  # the agent is still working: its delivery tells it
+        return
 
 
 def prepare(p: Project, i: dict[str, Any], head: str) -> tuple[str, str]:
     """For a delivered branch: ('ok', ci) ready to be checked, with the CI result read now; ('wait', why) CI still
-    running. An unpushed branch is pushed here; failures are the caller's (`loop.guarded`)."""
+    running; ('leak', note) a commit message may not go out (public mode), the note for its agent. An unpushed branch is
+    pushed here; other failures are the caller's (`loop.guarded`)."""
     provider = registry.get(p)
-    if not provider.pushed(change_of(i, head)):
-        provider.push(change_of(i, head))
-    if not i.get("pr"):
-        _open(p, provider, i, head, False)
+    try:
+        if not provider.pushed(change_of(i, head)):
+            provider.push(change_of(i, head))
+        if not i.get("pr"):
+            _open(p, provider, i, head, False)
+    except providers.Leak as e:
+        return ("leak", outgoing.note(str(e)))
     ci = provider.ci(change_of(backlog.get(registry.backlog(p).load(), i["id"]), head))
     return ("wait", "CI is still running") if decide.waits_for_ci(ci) else ("ok", ci)
 

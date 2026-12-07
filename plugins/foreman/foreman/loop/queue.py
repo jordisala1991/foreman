@@ -115,6 +115,9 @@ def queue_one(p: Project, i: dict[str, Any], rows: Rows) -> None:
     if i.get("review_for", "") != closed:  # acted on: what a later tip gets is the rounds again, or (closed) nothing
         registry.backlog(p).update(i["id"], review_for=closed)
     pull, why = pulls.prepare(p, i, head)  # on ok, `why` is the CI result read now
+    if pull == "leak":
+        return_to_agent(p, i["id"], "leak", why)
+        return
     if pull == "wait":
         return
     c: dict[str, Any] = i.get("check") or {}

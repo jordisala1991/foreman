@@ -30,6 +30,10 @@ class GitRepo:
     def commits_ahead(self, base: str, branch: str) -> int:
         return int(self._run("rev-list", "--count", f"{base}..{branch}").out.strip())
 
+    def commit_messages(self, base: str, branch: str) -> list[str]:
+        out = self._run("log", "--format=%B%x00", f"{base}..{branch}").out
+        return [m.strip() for m in out.split("\0") if m.strip()]
+
     def diff_stat(self, base: str, branch: str) -> list[FileDiff]:
         rows: list[FileDiff] = []
         for ln in self._run("diff", "--numstat", "-M", f"{base}...{branch}").out.splitlines():

@@ -77,6 +77,9 @@ class FakeRepo:
     def commits_ahead(self, base: str, branch: str) -> int:
         return len(self._ahead(base, branch))
 
+    def commit_messages(self, base: str, branch: str) -> list[str]:
+        return [self.msgs[c] for c in self._ahead(base, branch)]
+
     def diff_stat(self, base: str, branch: str) -> list[FileDiff]:
         out: dict[str, FileDiff] = {}
         for c in self._ahead(base, branch):

@@ -18,7 +18,17 @@ MODELS = ("haiku", "sonnet", "opus", "fable")
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
 DEFAULTS: dict[str, dict[str, Any]] = {
-    "project": {"name": "", "prefix": "FM", "repo": "repo", "main": "main", "worktrees": "worktrees", "branch_prefix": "foreman/", "umbrella": ""},
+    # public: the repo is public; what the loop sends to GitHub names no task and carries no factory text (providers/github/public.py)
+    "project": {
+        "name": "",
+        "prefix": "FM",
+        "repo": "repo",
+        "main": "main",
+        "worktrees": "worktrees",
+        "branch_prefix": "foreman/",
+        "umbrella": "",
+        "public": False,
+    },
     # slots: how many agents of this project run at once (planning and responsible agents alike)
     # every agent kind gets an explicit model and effort (claude --effort), never the machine's Claude settings
     "agents": {
@@ -74,6 +84,8 @@ class Project:
         cfg: dict[str, dict[str, Any]] = {k: {**v, **raw.get(k, {})} for k, v in DEFAULTS.items()}
         if not isinstance(cfg["owner"]["notify"], str):
             raise ProjectError("[owner] notify is a text: the command to run")
+        if not isinstance(cfg["project"]["public"], bool):
+            raise ProjectError("[project] public is true or false")
         cfg["resources"] = raw.get("resources", {})  # [resources.NAME]: foreman/services/lock.py
         try:
             cfg["repos"] = repos.parse(raw, cfg)
@@ -126,6 +138,11 @@ class Project:
     def remote(self) -> str:
         """The remote of the repo, "none" for a repo without one (the local provider); the `[project] repo` form says origin."""
         return self.cfg["project"].get("remote", "origin")
+
+    @property
+    def public(self) -> bool:
+        """`[project] public`: the repo is public (DESIGN.md «GitHub provider»)."""
+        return bool(self.cfg["project"]["public"])
 
     def get(self, section: str, key: str) -> Any:
         return self.cfg[section][key]

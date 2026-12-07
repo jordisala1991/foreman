@@ -10,7 +10,8 @@ branch conflicts with main), `state` (is it merged?
 closed?), `ci` (the platform's checks), `failed_checks` (the name and link of each failing one),
 `has_ci` (attribute: is there CI that must be green? github yes, local no; autonomy merges only on a pass when so),
 `pushed` (is the branch on the platform at its tip?), `push` (put it there:
-never forced, never main; a failure is `Transient`, with the platform's own error).
+never forced, never main; a failure is `Transient`, with the platform's own error), `branch_name` (the task branch's
+name; a `Leak` when a commit message of the branch may not go out).
 Operations take a `Change` and return `Published` / `ChangeState`: no dict crosses the port.
 Config: `[merge] provider` (`auto` default: github when the repo's remote is on GitHub, else local; or `local` | `github`),
 `merge` (`squash` default | `merge` | `rebase`; local has no rebase) and `pr` (`draft` default | `done`)."""
@@ -89,6 +90,11 @@ class Conflict(Permanent):
     agent can fix it. `merge` raises it for that case."""
 
 
+class Leak(Permanent):
+    """Public mode: a commit message of the branch names a task ID or a local path (the offending line is the message).
+    Unlike other permanent failures, the agent can fix it: the task goes back to it."""
+
+
 class Provider:
     name = ""
     merges = MERGES
@@ -97,6 +103,10 @@ class Provider:
     def __init__(self, p: Project, repo: Repo) -> None:
         self.p = p
         self.repo = repo
+
+    def branch_name(self, tid: str, title: str) -> str:
+        """The name of a task's branch: `[project] branch_prefix` and the task id."""
+        return f"{self.p.get('project', 'branch_prefix')}{tid.lower()}"
 
     def pushed(self, change: Change) -> bool:
         """Is the branch on the platform at the tip of `change.head`? (nothing to push locally)"""
@@ -129,7 +139,7 @@ class Provider:
         return False
 
     def close(self, change: Change, text: str) -> None:
-        """Closes the change without merging it, with `text` as its last comment."""
+        """Closes the change without merging it, with `text` as its last comment (none when empty)."""
 
     def body(self, change: Change) -> str:
         """The change's description as the platform has it now (nothing locally)."""
