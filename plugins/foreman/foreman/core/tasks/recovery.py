@@ -15,8 +15,8 @@ SETTLE_S = 60  # the listing may still show a session idle this long after a mes
 
 class Facts(NamedTuple):
     """What the loop saw of a run's session: `known` (it has a session id), `ended` (the listing shows it ended or gone),
-    `restarted` (the runner's epoch changed since the last pass), `idle` (alive and not busy), `quiet_s` (its transcript
-    and its last start are this old), `age_s` (since the run started)."""
+    `restarted` (the runner's epoch changed since the last pass), `idle` (alive and not busy), `quiet_s` (its transcript,
+    its last start and its task's last lock entry are this old), `age_s` (since the run started)."""
 
     known: bool
     ended: bool

@@ -12,6 +12,7 @@ from ..core.project.config import Project
 from ..core.tasks import backlog, questions, recovery, runs, subtasks
 from ..providers import registry
 from ..providers.runner import Rows, State, ref_of
+from ..services import lock
 from ..services.agents.launch import launch_parent, record_run
 from ..services.agents.running import idle_s, last_said, send
 from .live import ROLE
@@ -52,7 +53,7 @@ def run(p: Project, rows: Rows) -> None:
         if i["status"] in backlog.CLOSED or i.get("blocked"):
             continue
         for r in (r for r in active if r.task == i["id"]):
-            if not (facts := facts_of(i, r, rows, restarted)):
+            if not (facts := facts_of(p, i, r, rows, restarted)):
                 continue
             if r.kind in recovery.IDLE_KINDS and recovery.turn_over(facts):
                 open_subtasks = any(s["status"] not in backlog.CLOSED for s in subtasks.of(tasks, i["id"]))
@@ -63,20 +64,24 @@ def run(p: Project, rows: Rows) -> None:
         util.write_json(state, {"epoch": rows.epoch()})
 
 
-def facts_of(i: dict[str, Any], r: runs.Run, rows: Rows, restarted: bool) -> recovery.Facts | None:
+def facts_of(p: Project, i: dict[str, Any], r: runs.Run, rows: Rows, restarted: bool) -> recovery.Facts | None:
     """What the loop sees of the run's session; None for a run with no session to look at, or a hunter whose written file
-    is its outcome (the queue step closes its run done)."""
+    is its outcome (the queue step closes its run done). An idle session whose task holds or awaits a resource lock is not
+    quiet: its quiet time counts from the entry's end."""
     record: dict[str, Any] = i.get(ROLE.get(r.kind, "agent")) or {}
     ref = ref_of(record)
     if ref is None or (r.kind == "hunter" and Path(record.get("file") or "").is_file()):
         return None
     seen = rows.state(ref)
+    quiet_s = idle_s(record)
+    if seen is State.IDLE:
+        quiet_s = min(quiet_s, lock.task_idle_s(p.cfg, i["id"]))
     return recovery.Facts(
         known=bool(record.get("session")),
         ended=seen in (State.ENDED, State.GONE),
         restarted=restarted,
         idle=seen is State.IDLE,
-        quiet_s=idle_s(record),
+        quiet_s=quiet_s,
         age_s=util.age_s(r.started) or 0,
     )
 
