@@ -3,7 +3,9 @@ always releases it. The lean version of the old foreman's lock (a Python module 
 
 - a fair queue: first come, first served (a ticket per waiter, by arrival time);
 - slots: a resource may have several (`slots = ["A", "B"]`, e.g. two simulators); the command gets FOREMAN_SLOT;
-- a holder or waiter whose process died is cleaned up when anyone looks, so a crash never leaves it stuck;
+- a holder or waiter whose process died is cleaned up when anyone looks, so a crash never leaves it stuck; the holder's
+  command (its process group, recorded in the held entry) dies with it: on TERM/INT/HUP the holder stops it before it
+  releases, and a holder killed outright leaves it to the next look, which kills it before the slot is given again;
 - a time limit: the command is stopped after `max_minutes` (default 20), so short jobs pass between long takes;
 - a log of every use (who, task, what, waited, held), read by the metrics and the panel.
 
@@ -20,14 +22,15 @@ import os
 import signal
 import subprocess
 import time
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Generator
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from .. import util
+from .. import proc, util
 
 POLL_S = 1.0
+SIGNAL_GRACE_S = 2.0  # under proc.REAP_GRACE_S: a lock reaped with a loop's test command ends its own command before the reap's KILL
 WAITS_ENV = "FOREMAN_LOCK_WAITS"  # a file the caller names: acquire writes its wait there, for whoever runs the command (`waits`)
 
 
@@ -43,6 +46,30 @@ def alive(pid: int) -> bool:
     except PermissionError:
         return True
     return True
+
+
+class Signalled(SystemExit):
+    """The holder got TERM, INT or HUP: it exits with 128 + the signal, after stopping its command and releasing."""
+
+    def __init__(self, signum: int) -> None:
+        super().__init__(128 + signum)
+        self.rc = 128 + signum
+
+
+@contextlib.contextmanager
+def _signals_exit() -> Generator[None]:
+    """TERM, INT and HUP raise `Signalled` while it lasts, so `finally` blocks run; the previous handlers come back after."""
+
+    def handler(signum: int, _frame: object) -> None:
+        raise Signalled(signum)
+
+    sigs = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
+    before = [signal.signal(s, handler) for s in sigs]
+    try:
+        yield
+    finally:
+        for s, h in zip(sigs, before, strict=True):
+            signal.signal(s, h)
 
 
 @dataclass(frozen=True)
@@ -69,12 +96,20 @@ class Resource:
             fcntl.flock(f, fcntl.LOCK_EX)
             try:
                 data = util.read_json(self.dir / "state.json", {"held": {}, "queue": []})
-                data["held"] = {s: h for s, h in data["held"].items() if alive(h["pid"])}
+                for s, h in [(s, h) for s, h in data["held"].items() if not alive(h["pid"])]:
+                    del data["held"][s]
+                    self._kill_orphan(s, h)
                 data["queue"] = [t for t in data["queue"] if alive(t["pid"])]
                 yield data
                 util.write_json(self.dir / "state.json", data)
             finally:
                 fcntl.flock(f, fcntl.LOCK_UN)
+
+    def _kill_orphan(self, slot: str, h: dict[str, Any]) -> None:
+        """The command a dead holder left running is killed before its slot is given again, and logged (no task: not a use)."""
+        if (g := proc.group_from(h.get("group"))) and proc.stop(g):
+            row = {"time": util.now(), "event": "orphan", "who": h["who"], "what": h["what"], "slot": slot, "pgid": g.pgid}
+            util.append_jsonl(self.dir / "uses.jsonl", row)
 
     def status(self) -> dict[str, Any]:
         with self._state() as d:
@@ -126,28 +161,36 @@ class Resource:
             if d["held"].get(slot, {}).get("pid") == os.getpid():
                 del d["held"][slot]
 
+    def record(self, slot: str, group: proc.Group) -> None:
+        """The holder's command group, in its held entry: what to kill if the holder dies with it running."""
+        with self._state() as d:
+            d["held"][slot]["group"] = asdict(group)
+
     def run(self, who: str, what: str, cmd: list[str], task: str = "", say: Callable[[str], object] | None = None) -> int:
-        """Holds the resource while `cmd` runs (FOREMAN_SLOT set), stops it at the time limit, always releases."""
+        """Holds the resource while `cmd` runs (FOREMAN_SLOT set), stops it at the time limit or on TERM/INT/HUP, always releases."""
         slot, waited = self.acquire(who, what, task, say)
-        t0, rc, event = self.clock(), 1, "use"
+        t0, rc, event, p, g = self.clock(), 1, "use", None, None
         try:
-            p = self.spawn(cmd, env={**os.environ, "FOREMAN_SLOT": slot, "FOREMAN_RESOURCE": self.name}, start_new_session=True)
-            try:
-                rc = p.wait(timeout=self.max_s)
-            except subprocess.TimeoutExpired:
-                event = "timeout"
-                with contextlib.suppress(ProcessLookupError):
-                    os.killpg(p.pid, signal.SIGTERM)
+            with _signals_exit():
+                p = self.spawn(cmd, env={**os.environ, "FOREMAN_SLOT": slot, "FOREMAN_RESOURCE": self.name}, start_new_session=True)
+                if g := proc.group_of(p.pid):
+                    self.record(slot, g)
                 try:
-                    p.wait(timeout=30)
+                    rc = p.wait(timeout=self.max_s)
                 except subprocess.TimeoutExpired:
-                    with contextlib.suppress(ProcessLookupError):
-                        os.killpg(p.pid, signal.SIGKILL)
+                    event = "timeout"
+                    if g:
+                        proc.stop(g, 30, p)
                     p.wait()
-                rc = 124
-                if say:
-                    say(f"{self.name}: stopped after {self.max_s / 60:.0f} min; split long work into shorter runs")
+                    rc = 124
+                    if say:
+                        say(f"{self.name}: stopped after {self.max_s / 60:.0f} min; split long work into shorter runs")
+        except Signalled as e:
+            event, rc = "signal", e.rc
+            raise
         finally:
+            if g and p and p.poll() is None:
+                proc.stop(g, SIGNAL_GRACE_S, p)
             self.release(slot)
             util.append_jsonl(
                 self.dir / "uses.jsonl",

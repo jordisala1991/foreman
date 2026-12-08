@@ -60,15 +60,22 @@ def started(pid: int) -> str:
     return run(["ps", "-o", "lstart=", "-p", str(pid)]).out.strip()
 
 
+def group_of(pgid: int) -> Group | None:
+    """The group `pgid` the current process started, with its leader's stamp; None when it is already gone."""
+    stamp = started(pgid)
+    return Group(pgid, stamp, os.getpid()) if stamp else None
+
+
+def group_from(row: object) -> Group | None:
+    """A recorded group read back; None when the row does not parse as one."""
+    r = util.json_object(row) or {}
+    pgid, stamp, owner = r.get("pgid"), r.get("started"), r.get("owner")
+    return Group(pgid, stamp, owner) if util.is_whole(pgid) and isinstance(stamp, str) and util.is_whole(owner) else None
+
+
 def _rows(rows: list[object]) -> list[Group]:
     """The records that parse as a Group; a row that does not is dropped."""
-    found: list[Group] = []
-    for row in rows:
-        r = util.json_object(row) or {}
-        pgid, stamp, owner = r.get("pgid"), r.get("started"), r.get("owner")
-        if util.is_whole(pgid) and isinstance(stamp, str) and util.is_whole(owner):
-            found.append(Group(pgid, stamp, owner))
-    return found
+    return [g for row in rows if (g := group_from(row))]
 
 
 def _alive(pgid: int) -> bool:
@@ -90,17 +97,26 @@ def reap(groups: Path, grace: float = REAP_GRACE_S) -> list[int]:
         for g in _rows(data):
             if g.owner == os.getpid():
                 mine.append(g)
-            elif _alive(g.pgid) and started(g.pgid) == g.started:
-                with contextlib.suppress(OSError):
-                    os.killpg(g.pgid, signal.SIGTERM)
-                end = time.monotonic() + grace
-                while _alive(g.pgid) and time.monotonic() < end:
-                    time.sleep(0.1)
-                with contextlib.suppress(OSError):
-                    os.killpg(g.pgid, signal.SIGKILL)
+            elif stop(g, grace):
                 killed.append(g.pgid)
         data[:] = [asdict(g) for g in mine]
     return killed
+
+
+def stop(g: Group, grace: float = REAP_GRACE_S, child: subprocess.Popen[str] | subprocess.Popen[bytes] | None = None) -> bool:
+    """Kills `g` if it is still the recorded group (alive, and the leader's start stamp equal: a reused pid is not touched): TERM,
+    then KILL after `grace` seconds. `child`, the leader when the caller started it and has not waited for it, is polled meanwhile:
+    its zombie would keep the group signalable for the whole grace. True when it was the recorded group."""
+    if not (_alive(g.pgid) and started(g.pgid) == g.started):
+        return False
+    with contextlib.suppress(OSError):
+        os.killpg(g.pgid, signal.SIGTERM)
+    end = time.monotonic() + grace
+    while (child is None or child.poll() is None) and _alive(g.pgid) and time.monotonic() < end:
+        time.sleep(0.1)
+    with contextlib.suppress(OSError):
+        os.killpg(g.pgid, signal.SIGKILL)
+    return True
 
 
 def _spawn(args: Sequence[str], cwd: Path | None, env: Mapping[str, str] | None, input: str | None) -> subprocess.Popen[str]:
@@ -155,10 +171,9 @@ def run_allowing(
 
 
 def _record(groups: Path | None, pgid: int) -> Group | None:
-    stamp = started(pgid) if groups else ""
-    if not groups or not stamp:
+    g = group_of(pgid) if groups else None
+    if not groups or not g:
         return None
-    g = Group(pgid, stamp, os.getpid())
     with util.locked_json(groups, []) as data:
         data[:] = [*(asdict(x) for x in _rows(data)), asdict(g)]
     return g

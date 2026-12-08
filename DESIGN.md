@@ -95,7 +95,8 @@ Each tick, per project, each step isolated (an exception goes to `state/errors.j
 into a finding), and inside a step each task isolated (a failure blocks that task with the reason; the others go
 on). The heartbeat is written before every step, so a long test run does not look like a dead loop. A command run in its own session (the test command) is
 recorded in `state/groups.json` with its process group while it runs (`proc.run_allowing`); at start, before any tick, the loop kills (TERM, then KILL) the groups
-a previous loop left alive, and logs each in events; the check they belonged to stored no verdict, so it runs again.
+a previous loop left alive, and logs each in events; the check they belonged to stored no verdict, so it runs again. A `foreman lock … run` command's group is recorded in the
+resource's held entry and killed on TERM/INT/HUP, or by the next look at the resource when its holder died.
 
 1. **heartbeat**: `state/loop.json`.
 2. **sources**: every executable in `<home>/sources/` prints JSON lines, each with a `key` (dedup). Without `task`,

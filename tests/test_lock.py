@@ -1,8 +1,12 @@
+import contextlib
 import functools
 import itertools
+import json
 import os
+import signal
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 from unittest import mock
@@ -10,7 +14,7 @@ from unittest import mock
 import pytest
 from helpers import PLUGIN, Env
 
-from foreman import util
+from foreman import proc, util
 from foreman.providers import registry
 from foreman.services import lock
 from foreman.services.agents import brief
@@ -25,7 +29,7 @@ class TestLock:
         self.e = env
         os.environ["FOREMAN_LOCKS"] = str(self.e.tmp / "locks")
         with open(self.e.home / "foreman.toml", "a") as f:
-            f.write('\n[resources.gpu]\nmax_minutes = 0.05\n[resources.sim]\nslots = ["A", "B"]\n')
+            f.write('\n[resources.gpu]\nmax_minutes = 0.05\n[resources.sim]\nslots = ["A", "B"]\n[resources.solo]\n')
         yield
         os.environ.pop("FOREMAN_LOCKS")
 
@@ -37,6 +41,68 @@ class TestLock:
         self.request.addfinalizer(functools.partial(proc.__exit__, None, None, None))  # waits for it and closes its pipes, whatever the test does
         return proc
 
+    def solo(self) -> lock.Resource:
+        from foreman.core.project.config import Project
+
+        return lock.declared(Project.load(self.e.home).cfg)["solo"]
+
+    def held_group(self) -> dict[str, Any]:
+        """The group recorded in the held entry of `solo`, once the holder has recorded it."""
+        for _ in range(100):
+            if group := self.solo().status()["held"].get("1", {}).get("group"):
+                return group
+            time.sleep(0.1)
+        raise AssertionError("no group recorded")
+
+    @staticmethod
+    def gone(pid: int, seconds: float = 10) -> bool:
+        """No such process, or only its zombie (an orphan of a SIGKILLed holder may wait for its reaper)."""
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+            if not state or state.startswith("Z"):
+                return True
+            time.sleep(0.1)
+        return False
+
+    @pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT, signal.SIGHUP])
+    def test_a_signal_kills_the_command_and_frees_the_slot(self, sig: signal.Signals):
+        pr = self.fm_lock("solo", "a", "sleep", "60")
+        group = self.held_group()
+        assert group["started"] == proc.started(group["pgid"])
+        pr.send_signal(sig)
+        assert pr.wait(timeout=20) == 128 + sig
+        assert self.gone(group["pgid"])
+        assert self.solo().status()["held"] == {}
+        assert lock.uses(["solo"])[-1]["event"] == "signal"
+
+    def test_the_next_acquire_kills_the_orphan_of_a_killed_holder(self):
+        pr = self.fm_lock("solo", "a", "sleep", "60")
+        pgid = self.held_group()["pgid"]
+        try:
+            pr.kill()
+            pr.wait()
+            assert not self.gone(pgid, 0.5)  # the holder is dead, its command runs on
+            assert self.fm_lock("solo", "b", "true").wait(timeout=20) == 0
+            assert self.gone(pgid)
+            assert [u["pgid"] for u in lock.uses(["solo"]) if u["event"] == "orphan"] == [pgid]
+        finally:
+            with contextlib.suppress(OSError):
+                os.killpg(pgid, signal.SIGKILL)
+
+    def test_an_entry_with_another_start_stamp_is_not_touched(self):
+        dead = subprocess.Popen(["true"])
+        dead.wait()
+        sleep = subprocess.Popen(["sleep", "30"], start_new_session=True)
+        self.request.addfinalizer(sleep.wait)
+        self.request.addfinalizer(sleep.kill)
+        group = {"pgid": sleep.pid, "started": "Thu Jan  1 00:00:00 1970", "owner": dead.pid}
+        held = {"1": {"who": "ghost", "what": "x", "task": "", "pid": dead.pid, "since": "", "t": 0, "group": group}}
+        (self.solo().dir / "state.json").write_text(json.dumps({"held": held, "queue": []}))
+        assert self.fm_lock("solo", "b", "true").wait(timeout=20) == 0
+        assert sleep.poll() is None
+        assert [u for u in lock.uses(["solo"]) if u["event"] == "orphan"] == []
+
     def test_one_at_a_time_in_arrival_order(self):
         """a and b are in the queue when c comes; c runs after both, each given the slot only after the one before released it."""
         events: list[str] = []
@@ -44,6 +110,8 @@ class TestLock:
         turns: list[Callable[[], None]] = []
 
         env_of_c: dict[str, str] = {}
+        gone = subprocess.Popen(["true"])  # the mock command's pid: a dead one, so no group is recorded
+        gone.wait()
 
         def wait(timeout: float) -> int:
             return 0
@@ -51,7 +119,7 @@ class TestLock:
         def spawn(cmd: list[str], env: Mapping[str, str], start_new_session: bool) -> mock.Mock:
             events.append("c runs")
             env_of_c.update(env)
-            return mock.Mock(wait=wait)
+            return mock.Mock(wait=wait, pid=gone.pid, poll=lambda: 0)
 
         def pause(_s: float) -> None:
             turns.pop(0)()
