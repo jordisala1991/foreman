@@ -191,6 +191,18 @@ def uses(names: list[str]) -> list[dict[str, Any]]:
     return [u for n in names for u in util.read_jsonl(root() / n / "uses.jsonl")]
 
 
+def task_idle_s(cfg: dict[str, Any], task: str) -> float:
+    """Seconds since `task` last had an entry, held or queued, in a resource the project declares: 0 while it has one, else
+    the age of its newest use, 1e9 when it never had one."""
+    res = declared(cfg)
+    for r in res.values():
+        s = r.status()
+        if any(e["task"] == task for e in [*s["held"].values(), *s["queue"]]):
+            return 0.0
+    ages = (util.age_s(u.get("time")) for u in uses(list(res)) if u.get("task") == task)
+    return min((a for a in ages if a is not None), default=1e9)
+
+
 def describe(cfg: dict[str, Any]) -> str:
     """The line for the agents' brief: the resources and how to use them."""
     res = declared(cfg)

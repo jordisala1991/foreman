@@ -3,7 +3,9 @@ closed as failed with its reason, then resumed or started again up to two runs i
 
 import json
 import os
+import time
 from pathlib import Path
+from unittest import mock
 
 import pytest
 from fakerepo import FakeRepo
@@ -11,12 +13,14 @@ from fakerunner import FakeRunner
 from helpers import Env
 
 from foreman import util
+from foreman.core.project.config import Project
 from foreman.core.tasks import backlog, questions, recovery, runs
-from foreman.core.tasks.recovery import Facts
+from foreman.core.tasks.recovery import QUIET_S, Facts
 from foreman.loop import tick
 from foreman.loop.launch import launch_free
 from foreman.providers import registry
 from foreman.providers.runner import NO_ROWS, State
+from foreman.services import lock
 from foreman.services.agents.launch import launch_reviewer
 from foreman.steps import parents, recover, talk, watch
 from foreman.ui.panel import views
@@ -345,3 +349,59 @@ def test_waking_the_parent_by_an_edit_closes_the_stopped_need(e: Env, fake_runne
     assert "stopped" not in [q["kind"] for q in views.task(e.p, P)["questions"]]  # no card to answer in the panel for the closed need
     events = [x["text"] for x in util.read_jsonl(e.p.state / "events.jsonl") if x["task"] == P]
     assert "closed: parent woken" in " ".join(events) and not any("owner answered" in t for t in events)
+
+
+@pytest.fixture
+def gpu(e: Env, monkeypatch: pytest.MonkeyPatch) -> lock.Resource:
+    """The project declares a resource `gpu`, its state under the test's folder."""
+    with open(e.home / "foreman.toml", "a") as f:
+        f.write("[resources.gpu]\n")
+    monkeypatch.setenv("FOREMAN_LOCKS", str(e.tmp / "locks"))
+    e.p = Project.load(e.home)
+    return lock.Resource("gpu")
+
+
+def idle_task(e: Env, r: FakeRunner) -> str:
+    tid = launched(e, r)
+    idles(r, e, tid)
+    return tid
+
+
+def not_failed(e: Env, tid: str) -> bool:
+    return [x.outcome for x in of(e, tid)] == [None]
+
+
+def test_a_task_queued_in_a_lock_is_not_silent(e: Env, fake_runner: FakeRunner, gpu: lock.Resource):
+    tid = idle_task(e, fake_runner)
+    gpu.enqueue("a", "job", tid)
+    recover.run(e.p, fake_runner.rows())
+    assert not_failed(e, tid) and fake_runner.sent == []
+
+
+def test_a_task_holding_a_lock_is_not_silent(e: Env, fake_runner: FakeRunner, gpu: lock.Resource):
+    tid = idle_task(e, fake_runner)
+    assert gpu.take(gpu.enqueue("a", "job", tid))
+    recover.run(e.p, fake_runner.rows())
+    assert not_failed(e, tid) and fake_runner.sent == []
+
+
+def test_the_quiet_timer_starts_when_the_entry_ends(e: Env, fake_runner: FakeRunner, gpu: lock.Resource, monkeypatch: pytest.MonkeyPatch):
+    tid = idle_task(e, fake_runner)
+    done = mock.Mock()
+    done.wait.return_value = 0
+    hands = lock.Hands(spawn=lambda *a, **k: done)
+    lock.Resource("gpu", hands=hands).run("a", "job", ["x"], task=tid)
+    real = time.time()
+    monkeypatch.setattr(time, "time", lambda: real + QUIET_S - 30)
+    recover.run(e.p, fake_runner.rows())
+    assert not_failed(e, tid)
+    monkeypatch.setattr(time, "time", lambda: real + QUIET_S + 5)
+    recover.run(e.p, fake_runner.rows())
+    assert [(x.outcome, x.failure_reason) for x in of(e, tid)][0] == ("failed", "silent_too_long")
+
+
+def test_an_entry_of_another_task_changes_nothing(e: Env, fake_runner: FakeRunner, gpu: lock.Resource):
+    tid = idle_task(e, fake_runner)
+    gpu.enqueue("a", "job", "TY-99")
+    recover.run(e.p, fake_runner.rows())
+    assert [(x.outcome, x.failure_reason) for x in of(e, tid)][0] == ("failed", "silent_too_long")

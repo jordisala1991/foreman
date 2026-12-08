@@ -117,7 +117,7 @@ on). The heartbeat is written before every step, so a long test run does not loo
    an open task that is not blocked is looked at in the runner's listing; a task waiting (an open question, a message on its
    way) is left alone, except that a run ending its turn by design is done waiting or not (below). A run is over with no outcome for one reason: its session is ENDED or GONE (`session_ended`, or
    `runner_unavailable` when the runner's epoch changed since the last pass, kept in `state/runner.json`), it never got a session
-   id within 2 minutes (`launch_failed`), or it is idle and its transcript quiet for 10 minutes (`silent_too_long`); a run that
+   id within 2 minutes (`launch_failed`), or it is idle and its transcript quiet for 10 minutes (`silent_too_long`; a task with an entry held or queued in a resource lock is not quiet, and its timer starts when the entry ends); a run that
    ends its turn by design (a parent's or chain's, idle and quiet for 60 s: `turn_over`) is done, never `silent_too_long`. Every parent run ends in a delivery, a question, a block or an open subtask; anything else is a need: when that run ends done with the task open, no open subtask, no open question or undelivered message and no block, the step files an open question of kind `stopped` whose text is the run's last words (1000 characters), so `foreman answer` or `foreman edit` wakes the parent as any wakeup does (FN-422).
    The run is closed as failed with its reason. `session_ended`, `runner_unavailable` and `silent_too_long` are retried while fewer than 2 runs of that kind
    failed in a row: the session is resumed with a message naming the reason and how to finish (a new run of it, attempt + 1);
@@ -776,6 +776,7 @@ holding the resource (with `FOREMAN_SLOT`), stops it at the time limit and alway
 - The state is common to the machine (`~/.local/state/foreman/locks/NAME/`), so projects that declare the same name share
   it; every use is logged (`uses.jsonl`: who, task, what, waited, held, exit code, timeout) for the metrics
   (`lock_wait_min` per task) and the panel (System: who holds each resource and who waits).
+- The recover step reads the lock through `lock.task_idle_s(cfg, task)`: 0 while the task has an entry held or queued, else the age of its last use.
 - A caller that must not count the wait names a file in `FOREMAN_LOCK_WAITS`: `acquire` writes `waiting` there when it
   starts to wait and `taken` with the seconds waited when it gets the slot (`lock.waits` reads it). The test command's
   budget (`[merge] test_timeout_seconds`) is extended by the finished waits, so a command killed while it still waits is
