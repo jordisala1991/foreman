@@ -5,6 +5,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import asdict
 from pathlib import Path
@@ -32,9 +33,16 @@ def gone(pgid: int, seconds: float = 5.0) -> bool:
     return False
 
 
+def spawn(command: list[str]) -> subprocess.Popen[bytes]:
+    """A command in its own session, reaped as soon as it dies as init reaps a real orphan (a zombie keeps its group signalable on Linux)."""
+    p = subprocess.Popen(command, start_new_session=True)
+    threading.Thread(target=p.wait, daemon=True).start()
+    return p
+
+
 def leftover(tmp_path: Path, owner: int, started: str | None = None, command: list[str] | None = None) -> tuple[Path, subprocess.Popen[bytes]]:
     """A live group (a command in its own session) and a record of it made by the process `owner`."""
-    p = subprocess.Popen(command or ["sleep", "30"], start_new_session=True)
+    p = spawn(command or ["sleep", "30"])
     path = tmp_path / "groups.json"
     util.write_json(path, [asdict(proc.Group(p.pid, started if started is not None else proc.started(p.pid), owner))])
     return path, p
