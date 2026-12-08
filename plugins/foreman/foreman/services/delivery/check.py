@@ -56,7 +56,8 @@ def run_tests(p: Project, cwd: Path) -> tuple[str, str]:
 
 def tests_at(p: Project, commit: str, name: str, merge: str = "") -> tuple[str, str]:
     """`run_tests` (pass | fail | none | inconclusive) on exactly `commit` (a fresh detached worktree in state/), never on uncommitted files; with
-    `merge`, on `commit` with that commit merged in (git refusing the worktree or the merge raises DeliveryError)."""
+    `merge`, on `commit` with that commit merged in. Git refusing or failing to make the tree or the merge raises DeliveryError;
+    only the test command's own exit is `fail`."""
     if not p.get("merge", "test"):
         return "none", ""
     tmp = p.state / "trees" / name
@@ -66,9 +67,7 @@ def tests_at(p: Project, commit: str, name: str, merge: str = "") -> tuple[str, 
         try:
             r.add_detached(tmp, commit)
         except RepoError as e:
-            if merge or not e.reason:  # merged check, or git did not run: git's fault, it raises
-                raise
-            return "fail", e.reason
+            raise git.DeliveryError(f"could not create the test tree {tmp}: {e}") from e
         try:
             if merge:  # a failure here is git's, not the tests': it raises
                 r.merge_in_worktree(tmp, merge)

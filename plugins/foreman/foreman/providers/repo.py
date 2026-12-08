@@ -107,7 +107,8 @@ class Repo(Protocol):
         ...
 
     def remove_worktree(self, path: Path | str) -> None:
-        """Removes the worktree at `path`, forced; nothing when there is none."""
+        """Removes the worktree at `path`, forced, even one git left locked; prunes the entries of worktrees whose folder is gone;
+        nothing when there is none."""
         ...
 
     def delete_branch(self, branch: str) -> None:

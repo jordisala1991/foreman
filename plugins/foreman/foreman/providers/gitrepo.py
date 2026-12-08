@@ -90,7 +90,8 @@ class GitRepo:
         self._run("merge", "--no-commit", "--no-ff", commit, cwd=path)
 
     def remove_worktree(self, path: Path | str) -> None:
-        self._run("worktree", "remove", "--force", str(path), check=False)
+        self._run("worktree", "remove", "-f", "-f", str(path), check=False)  # twice: git refuses a locked tree with one
+        self._run("worktree", "prune", check=False)
 
     def delete_branch(self, branch: str) -> None:
         self._run("branch", "-D", branch, check=False)

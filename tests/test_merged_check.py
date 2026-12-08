@@ -159,11 +159,12 @@ class TestMerged:
         with pytest.raises(DeliveryError):
             check.tests_at(e.p, self.main(e), "x", merge="no-such-commit")
 
-    def test_a_failed_worktree_add_in_the_merged_check_raises(self):
+    def test_a_failed_worktree_add_raises(self):
         e = self.env("true")
         with pytest.raises(DeliveryError):
             check.tests_at(e.p, "no-such-commit", "x", merge=self.main(e))
-        assert check.tests_at(e.p, "no-such-commit", "x")[0] == "fail"  # without merge: as before
+        with pytest.raises(DeliveryError):  # without merge too: git's refusal is no test result
+            check.tests_at(e.p, "no-such-commit", "x")
 
     def redeliver(self, e: Env, tid: str) -> None:
         """The agent takes the note and delivers the same head again (main is already in its branch: nothing to commit)."""
