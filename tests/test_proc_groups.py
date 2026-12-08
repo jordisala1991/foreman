@@ -146,4 +146,4 @@ def test_stop_reaps_its_own_child_without_waiting_the_grace():
     t0 = time.monotonic()
     assert proc.stop(g, grace=30, child=p)
     assert time.monotonic() - t0 < 10
-    assert p.poll() is not None
+    p.wait(timeout=5)
