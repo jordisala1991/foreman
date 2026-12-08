@@ -50,6 +50,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         "strategy": "squash",  # squash | merge (--no-ff) | rebase (github only)
         "pr": "draft",  # github: a draft PR from the first pushed commit | done: a PR only at `foreman done`
         "test": "",
+        "test_timeout_seconds": 900,  # seconds the test command may run itself: the wait for a lock (foreman lock) is not counted
     },
     # risk: label -> path patterns; the label is what the reason says. [risk.high] replaces the default table whole.
     # large_lines: a change over this many counted lines (tests, generated and lock files excluded) is at least medium

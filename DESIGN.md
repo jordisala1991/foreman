@@ -33,7 +33,7 @@ folder and the umbrella folder set in `[project] umbrella` (explicit, never gues
 NAME`, `--home`, `FOREMAN_HOME`, `FOREMAN_PROJECT`, then the registered project owning the current folder (paths resolved, the
 deepest folder wins; two projects claiming it: fm refuses and `foreman health` names them), then the nearest `foreman.toml` above
 it. Every setting is per project: `[agents] slots` (how many at once), models, extra session settings, `runner` (`claude`, the default); `[merge]
-autonomy`, `provider`, `strategy`, `test`, `[risk.high]`, `[risk.medium]` (label → path patterns); `[guard] ask`;
+autonomy`, `provider`, `strategy`, `test`, `test_timeout_seconds` (seconds the test command may run itself, default 900; the time it waits in `foreman lock` is not counted), `[risk.high]`, `[risk.medium]` (label → path patterns); `[guard] ask`;
 `[health]` timings; `[[recurring]]` entries (see Recurring tasks). With several repos, `[merge]` and `[risk]` are the defaults a repo's own tables override (see
 Several repos).
 `foreman init` makes `foreman.toml`, `backlog.json` and `instructions.md` (the owner's own rules), never overwrites a file of the
@@ -134,7 +134,7 @@ on). The heartbeat is written before every step, so a long test run does not loo
    one at a time, in the background (branch checks, merged checks and main's tests take the project's one turn,
    `check.tests_key`: two runs of the test command never overlap; one that finds the turn taken waits for a next tick) (a tick waits for it only `BACKGROUND_WAIT_S`, so answers, launches and merges keep
    flowing; each task is read again just before its turn): tests on exactly its committed head
-   (a fresh detached worktree, never uncommitted files), diff, deleted files,
+   (a fresh detached worktree, never uncommitted files; one killed while it still waits for a lock is inconclusive, stores nothing and is run again), diff, deleted files,
    dependencies, the paths it touches, conflicts with main, the review's verdict → risk `low|medium|high` with
    reasons. A branch that conflicts with main waits, shown, until someone wants it merged (the owner's accept or the
    autonomy): then it goes back to its agent with a note to merge main, and merges once resolved without a new accept.
@@ -208,6 +208,7 @@ the second is checked with the first already in main.
 | Situation at the merge step | What the loop does | Function | Test |
 |---|---|---|---|
 | No test command | merges as today: the PR's CI stands in | `as_today`, `merge_gate` → `merge` | `test_without_a_test_command_it_merges_as_today` |
+| Tests killed while waiting for a lock (`inconclusive`) | no result stored, checked again next tick (the same for a branch check and for main's tests) | `run_tests` | `test_killed_while_waiting_is_inconclusive`, `test_an_inconclusive_run_stores_nothing`, `test_an_inconclusive_run_is_no_finding` |
 | It conflicts with main | as today: the merge returns it to its agent (FN-133), no merged run | `as_today`, `merge_gate` → `merge` | `test_conflict_goes_back_without_a_merged_run` |
 | No merged check on this head and main as it is now (never run, or main moved since) | runs the merged check, then decides | `merge_gate` → `check` | `test_passes_alone_and_merged_merges`, `test_the_table` |
 | Passed merged, neither main nor the branch moved since | merges without running the tests again | `merge_gate` → `merge` | `test_nothing_moved_merges_without_a_run` |
@@ -776,6 +777,10 @@ holding the resource (with `FOREMAN_SLOT`), stops it at the time limit and alway
   it; every use is logged (`uses.jsonl`: who, task, what, waited, held, exit code, timeout) for the metrics
   (`lock_wait_min` per task) and the panel (System: who holds each resource and who waits).
 - The recover step reads the lock through `lock.task_idle_s(cfg, task)`: 0 while the task has an entry held or queued, else the age of its last use.
+- A caller that must not count the wait names a file in `FOREMAN_LOCK_WAITS`: `acquire` writes `waiting` there when it
+  starts to wait and `taken` with the seconds waited when it gets the slot (`lock.waits` reads it). The test command's
+  budget (`[merge] test_timeout_seconds`) is extended by the finished waits, so a command killed while it still waits is
+  inconclusive, not a failure (`check.run_tests`); one that runs past the budget fails and says how long it waited.
 - The responsible agent's brief lists the project's resources and the rule. No hook enforces it.
 
 ## The guard
@@ -1281,8 +1286,8 @@ is free; renaming, removing or retyping one is the owner's decision. Their text 
 
 The rules, one line each, are in `CLAUDE.md`, each marked as checked by `make check` or by the reviewer. What they need
 said once:
-- **One module runs programs**: `foreman/proc.py` (`run`, `run_json`; it knows nothing of git, gh or claude; a missing
-  program or a timeout is a `ProcError`). ruff bans `import subprocess` elsewhere (TID251), as do `os.system`,
+- **One module runs programs**: `foreman/proc.py` (`run`, `run_allowing` (a limit that a callback extends, for the test command's lock wait), `run_json`; it knows nothing of git, gh or claude; a missing
+  program or a timeout is a `ProcError`; a program runs in its own session and a timeout kills its whole group). ruff bans `import subprocess` elsewhere (TID251), as do `os.system`,
   `os.popen`, `os.exec*` and `os.spawn*` (all but `os.execv`, which `launcher.py` uses), `os.posix_spawn*`,
   `asyncio.create_subprocess_*`, `pty.spawn`, `pty.fork`, `os.fork` and `os.forkpty`, and the modules `webbrowser`,
   `multiprocessing`, `ctypes` and `posix` (each starts a program or can), `runpy`, `importlib.import_module` and
