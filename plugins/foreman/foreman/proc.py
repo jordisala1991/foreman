@@ -91,7 +91,8 @@ def reap(groups: Path, grace: float = REAP_GRACE_S) -> list[int]:
             if g.owner == os.getpid():
                 mine.append(g)
             elif _alive(g.pgid) and started(g.pgid) == g.started:
-                os.killpg(g.pgid, signal.SIGTERM)
+                with contextlib.suppress(OSError):
+                    os.killpg(g.pgid, signal.SIGTERM)
                 end = time.monotonic() + grace
                 while _alive(g.pgid) and time.monotonic() < end:
                     time.sleep(0.1)
