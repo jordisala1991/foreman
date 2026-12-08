@@ -789,7 +789,9 @@ local file stay true. Checked on 2026-12-08 at `9accd2e`; the drafts are in `<ho
   (`--repo` is the code repo, `--project` the global project name: `ui/cli/parser.py:37,180`), checks them with
   `backlog_table.board` (`core/project/backlog_table.py:34`) and writes `backlog_table.table` (`:22`) into the new
   `foreman.toml`; `kind = "github"` alone would not load (`repo` and `project` are required, `:44-52`). It prints
-  `foreman backlog setup` as the next step.
+  `foreman backlog setup` as the next step. The two flags are required only when `init` creates `foreman.toml`; an
+  existing one is never changed (as today), and without `[backlog]` `Project.load` refuses it naming the table. The
+  Verify recipe keeps `fm init --repo $S/app`: subtask 2 writes the copy's `[backlog]` before it.
 - The tests that build a home on the file (`tests/helpers.py:194` and the others the plan lists) move to `FakeGh`
   (`tests/fakegh.py`), and the docs that name the file (this document, `README.md`, the shared instructions, the
   define-task skill). `GLOSSARY.md`'s **Home** line is the owner's: the subtask proposes its new text, never edits it.
@@ -806,13 +808,17 @@ local file stay true. Checked on 2026-12-08 at `9accd2e`; the drafts are in `<ho
 - **The lock** (`tests/test_backlog_only_in_adapter.py`): same text and rule, its expected set becomes
   `{"providers/github/files.py"}`. Appending `X = "backlog.json"` to `steps/metrics.py` fails it today (`1 failed`,
   `{'providers/b…s/metrics.py'} == {'providers/backlogfile.py'}`) and fails it the same way after the move.
+- Also the file adapter's `tach.toml` entry (`:90-94`), its lines in «Architecture» and «Ports», and the user text that
+  offers it (`providers/registry.py:74`, «or the local file»).
 
-### The cutover goes, last
+### The cutover goes, after ingot's
 
 `foreman backlog cutover` (`ui/cli/board.py:24` → `registry.cutover` → `providers/github/cutover.py`, rules in
-`core/tasks/cutover.py`) is the only way a home leaves the file, and one home still needs it (next part). Once every
-home is on GitHub nothing can use it (no adapter writes a file to move from), so it goes after the adapter, with
-`FakeGh._Newest`, `tests/test_cutover.py` and the «delete this table to point fm back» comment `backlog_table.table` writes.
+`core/tasks/cutover.py`) is the only way a home leaves the file, and one home still needs it (next part). Once ingot
+has moved nothing needs it (the sandbox has no open task to move). It is built on the file adapter (`BacklogFile(p).load`
+and `p.board is None`, `providers/registry.py:61-68`) and its tests on a home with no `[backlog]` (`tests/test_cutover.py`),
+so it goes before the tests move to `FakeGh` and before the adapter goes, with `FakeGh._Newest` and the «delete this
+table to point fm back» comment `backlog_table.table` writes (so the table `init` writes later carries none).
 
 ### Two homes are still on the file
 
@@ -853,9 +859,9 @@ adapter (product code only tests use). A script in `tests/` imports `FakeGh` (`t
 2. A `gh` stand-in for live proofs, and the Verify recipe on it (change).
 3. The registered sandbox on a scratch repo (ops, the owner present; after 2: the recipe copies the sandbox's
    `foreman.toml`, and once it holds the real `[backlog]` a copy run with the real `gh` would file into that repo).
-4. The tests on `FakeGh` (change).
-5. Remove the local adapter (change; after 1, 3 and 4).
-6. Remove the cutover (change; after 5).
+4. Remove the cutover (change; after 1).
+5. The tests on `FakeGh` (change; after 4).
+6. Remove the local adapter (change; after 3 and 5).
 
 ### Left out
 
