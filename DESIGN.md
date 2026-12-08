@@ -791,7 +791,7 @@ local file stay true. Checked on 2026-12-08 at `9accd2e`; the drafts are in `<ho
   `foreman.toml`; `kind = "github"` alone would not load (`repo` and `project` are required, `:44-52`). It prints
   `foreman backlog setup` as the next step. The two flags are required only when `init` creates `foreman.toml`; an
   existing one is never changed (as today), and without `[backlog]` `Project.load` refuses it naming the table. The
-  Verify recipe keeps `fm init --repo $S/app`: subtask 2 writes the copy's `[backlog]` before it.
+  Verify recipe keeps its `foreman init --repo $S/app` line: subtask 2 writes the copy's `[backlog]` before it.
 - The tests that build a home on the file (`tests/helpers.py:194` and the others the plan lists) move to `FakeGh`
   (`tests/fakegh.py`), and the docs that name the file (this document, `README.md`, the shared instructions, the
   define-task skill). `GLOSSARY.md`'s **Home** line is the owner's: the subtask proposes its new text, never edits it.
