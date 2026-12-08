@@ -120,3 +120,30 @@ def test_run_allowing_records_the_group_while_it_runs_and_forgets_it(tmp_path: P
     (row,) = seen[0]
     assert row["owner"] == os.getpid()
     assert records(path) == []
+
+
+def test_stop_kills_a_group_that_ignores_term():
+    p = spawn(["sh", "-c", "trap '' TERM; sleep 30"])
+    time.sleep(0.3)  # the trap is set
+    assert (g := proc.group_of(p.pid))
+    assert proc.stop(g, grace=0.5)
+    assert gone(p.pid)
+
+
+def test_stop_leaves_a_group_with_another_stamp():
+    p = spawn(["sleep", "30"])
+    try:
+        assert not proc.stop(proc.Group(p.pid, "Thu Jan  1 00:00:00 1970", os.getpid()))
+        assert alive(p.pid)
+    finally:
+        os.killpg(p.pid, signal.SIGKILL)
+
+
+def test_stop_reaps_its_own_child_without_waiting_the_grace():
+    """The caller's own child, not waited for, is a zombie after TERM that keeps its group signalable (Linux): `child` polls it."""
+    p = subprocess.Popen(["sleep", "30"], start_new_session=True)
+    assert (g := proc.group_of(p.pid))
+    t0 = time.monotonic()
+    assert proc.stop(g, grace=30, child=p)
+    assert time.monotonic() - t0 < 10
+    p.wait(timeout=5)
