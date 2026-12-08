@@ -1,5 +1,6 @@
 """The repo adapter (foreman/providers/gitrepo.py) on a real git repo: every expected value is what git means by it."""
 
+import shutil
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -155,6 +156,21 @@ def test_detached_worktree_and_merge_in_it(repo: Path):
     assert git(wt, "rev-parse", "HEAD").strip() == r.head("main")
     with pytest.raises(RepoError):
         r.merge_in_worktree(wt, r.head("c"))
+
+
+@pytest.mark.parametrize("folder_gone", [False, True])
+def test_remove_worktree_takes_a_tree_git_left_locked(repo: Path, folder_gone: bool):
+    """A `git worktree add` killed mid-way leaves its tree registered and locked 'initializing'."""
+    r = GitRepo(repo)
+    wt = repo.parent / "locked"
+    r.add_detached(wt, r.head("main"))
+    (repo / ".git" / "worktrees" / wt.name / "locked").write_text("initializing")
+    if folder_gone:
+        shutil.rmtree(wt)
+    r.remove_worktree(wt)
+    assert wt.resolve() not in [w.resolve() for w in r.worktrees()]
+    assert not wt.exists()
+    r.add_detached(wt, r.head("main"))  # the path is free again
 
 
 def test_merges_of(repo: Path):
