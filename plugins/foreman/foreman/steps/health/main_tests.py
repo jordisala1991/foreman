@@ -17,11 +17,15 @@ def failing_step(tail: str, command: str) -> str:
 def record_main_tests(p: Project, head: str, key: str = "") -> None:
     """Runs the tests on `head` and writes ci.json (`ci-KEY.json` for a repo of several): `result` is
     pass | fail | flaky | none. A failure is run once more on the same head: fail then pass is `flaky` (the first
-    run's tail is kept), fail twice is `fail`. `since` stamps when the current failing episode began."""
+    run's tail is kept), fail twice is `fail`. `since` stamps when the current failing episode began. A run killed while
+    it waited for a lock is inconclusive (check.INCONCLUSIVE): nothing is written and the tests are due again."""
     name = f"main-{key}" if key else "main"
     result, tail = check.tests_at(p, head, name)
-    if result == "fail" and check.tests_at(p, head, name)[0] == "pass":
-        result = "flaky"
+    if result == "fail":
+        again = check.tests_at(p, head, name)[0]
+        result = "flaky" if again == "pass" else again if again == check.INCONCLUSIVE else result
+    if result == check.INCONCLUSIVE:
+        return
     file = p.state / (f"ci-{key}.json" if key else "ci.json")
     before = util.read_json(file, {})
     since = before.get("since") if before.get("result") == "fail" == result and before.get("since") else util.now()

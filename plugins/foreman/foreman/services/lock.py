@@ -28,6 +28,7 @@ from typing import Any
 from .. import util
 
 POLL_S = 1.0
+WAITS_ENV = "FOREMAN_LOCK_WAITS"  # a file the caller names: acquire writes its wait there, for whoever runs the command (`waits`)
 
 
 def root() -> Path:
@@ -99,6 +100,9 @@ class Resource:
 
     def acquire(self, who: str, what: str, task: str = "", say: Callable[[str], object] | None = None) -> tuple[str, float]:
         """Waits for a free slot in arrival order; (slot, seconds waited)."""
+        record = os.environ.get(WAITS_ENV)
+        if record:
+            util.append_jsonl(Path(record), {"event": "waiting"})
         me = self.enqueue(who, what, task)
         t0, said = self.clock(), 0.0
         while (slot := self.take(me)) is None:
@@ -113,6 +117,8 @@ class Resource:
                     + (f"; {len(ahead)} ahead in the queue" if ahead else "")
                 )
             self.pause(POLL_S)
+        if record:
+            util.append_jsonl(Path(record), {"event": "taken", "waited_s": self.clock() - t0})
         return slot, self.clock() - t0
 
     def release(self, slot: str) -> None:
@@ -158,6 +164,18 @@ class Resource:
                 },
             )
         return rc
+
+
+@dataclass(frozen=True)
+class Waits:
+    seconds: float  # the waits that ended
+    waiting: bool  # a wait is open
+
+
+def waits(path: Path) -> Waits:
+    """What a command run with WAITS_ENV=`path` has waited for locks so far (nothing: no file)."""
+    rows = util.read_jsonl(path)
+    return Waits(sum(float(r.get("waited_s", 0)) for r in rows), bool(rows) and rows[-1]["event"] == "waiting")
 
 
 def declared(cfg: dict[str, Any]) -> dict[str, Resource]:
