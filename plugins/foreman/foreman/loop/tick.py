@@ -31,9 +31,10 @@ import fcntl
 import os
 import time
 
-from .. import launcher, providers, util
+from .. import launcher, proc, providers, util
 from ..core.project.config import Project
 from ..core.project.registry import registered, registry_file
+from ..core.tasks import backlog
 from ..providers import registry
 from ..providers.runner import NO_ROWS
 from ..services.agents.launch import fill_sessions
@@ -93,12 +94,20 @@ def run_pulls(p: Project) -> None:
         guarded(p, i["id"], "push it or open its PR", lambda i=i: pulls.sync(p.for_task(i), i))
 
 
+def reap_left(p: Project) -> None:
+    """The commands a previous loop left running in their own session are killed; their check runs again (nothing stored a verdict)."""
+    for pgid in proc.reap(p.groups):
+        backlog.event(p, None, f"the loop's start killed the test command a previous loop left running (process group {pgid}); its check runs again")
+
+
 def forever(homes: list[str] | None = None, once: bool = False) -> None:
     with open(str(registry_file()) + ".loop.lock", "a") as held:  # the lock lasts as long as the loop
         try:
             fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise SystemExit("foreman: another loop is running for this registry") from None
+        for h in homes or registered():
+            reap_left(Project.load(h))
         while True:
             if why := launcher.stale():  # another version installed: exit, launchd starts the new one
                 raise SystemExit(f"foreman: {why}")
