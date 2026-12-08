@@ -1,9 +1,11 @@
 """The `[backlog]` table of foreman.toml (core/project/backlog_table.py): a project without it keeps its local file."""
 
+import tomllib
+
 import pytest
 from helpers import Env
 
-from foreman.core.project.backlog_table import Board
+from foreman.core.project.backlog_table import Board, parse, table
 from foreman.core.project.config import Project, ProjectError
 
 
@@ -36,3 +38,10 @@ def test_the_board():
 def test_a_bad_table_is_refused(table: str, named: str):
     with pytest.raises(ProjectError, match=named):
         with_table(Env(), table)
+
+
+def test_table_parses_back():
+    for b in (Board("o/r", "o", 3), Board("o/r", "someone", 3)):
+        text = table(b)
+        assert ("owner = " in text) == (b.owner != "o")
+        assert parse(tomllib.loads(text)) == b

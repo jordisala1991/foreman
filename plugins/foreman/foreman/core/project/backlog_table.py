@@ -20,10 +20,10 @@ class Board:
 
 
 def table(b: Board) -> str:
-    """The `[backlog]` table the cutover appends to foreman.toml (`parse` reads it back as `b`); `owner` only when it is
-    not the repo's owner."""
+    """The `[backlog]` table to append to foreman.toml (`parse` reads it back as `b`); `owner` only when it is not the
+    repo's owner."""
     owner = f'owner = "{b.owner}"\n' if b.owner != b.repo.split("/")[0] else ""
-    return f'\n# cutover: delete this table to point fm back at its local file\n[backlog]\nkind = "github"\nrepo = "{b.repo}"\nproject = {b.number}\n{owner}'
+    return f'\n[backlog]\nkind = "github"\nrepo = "{b.repo}"\nproject = {b.number}\n{owner}'
 
 
 def parse(raw: dict[str, Any]) -> Board | None:
@@ -32,7 +32,7 @@ def parse(raw: dict[str, Any]) -> Board | None:
 
 
 def board(raw: object) -> Board:
-    """The Board a `[backlog]` table names (also `foreman backlog cutover`'s options)."""
+    """The Board a `[backlog]` table names."""
     table = util.json_object(raw)
     if table is None:
         raise ValueError("[backlog] is a table")

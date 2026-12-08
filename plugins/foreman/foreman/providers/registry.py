@@ -2,7 +2,7 @@
 backlogfile, and the runners claude and orca) and how to tell which provider applies."""
 
 import re
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
@@ -16,7 +16,6 @@ from .backlog import Backlog
 from .backlogfile import BacklogFile
 from .claude.sessions import Claude
 from .github import board
-from .github import cutover as moving
 from .github.api import STOP_FILE, Api
 from .github.backlog import GitHubBacklog
 from .github.provider import GitHub
@@ -58,14 +57,6 @@ def setup_board(p: Project) -> list[str]:
         raise ConfigError("no [backlog] table in foreman.toml")
     refuse_public(p, p.board)
     return board.setup(p.board, Api(p.state / STOP_FILE))
-
-
-def cutover(p: Project, b: Board, dry_run: bool) -> Iterator[str]:
-    """`foreman backlog cutover`: the old file's open tasks onto the Board `b`, then foreman.toml points at it."""
-    if p.board is not None:
-        raise ConfigError("[backlog] is already in foreman.toml: the backlog is on GitHub")
-    refuse_public(p, b)
-    return moving.run(p, b, BacklogFile(p).load, dry_run)
 
 
 def refuse_public(p: Project, b: Board) -> None:
