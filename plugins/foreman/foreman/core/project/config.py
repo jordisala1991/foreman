@@ -213,6 +213,11 @@ class Project:
         return self.state / "events.jsonl"
 
     @property
+    def groups(self) -> Path:
+        """The process groups of the commands the loop runs in their own session, while they run."""
+        return self.state / "groups.json"
+
+    @property
     def scratch(self) -> Path:
         """The reviews' scratch folders' root."""
         return self.home / "scratch"

@@ -41,6 +41,7 @@ def run_tests(p: Project, cwd: Path) -> tuple[str, str]:
                 lambda: budget + lock.waits(record).seconds,
                 cwd=cwd,
                 env={**os.environ, lock.WAITS_ENV: str(record)},
+                groups=p.groups,
             )
         except proc.ProcError as e:
             w = lock.waits(record)

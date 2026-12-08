@@ -9,7 +9,7 @@ Nothing needs keeping alive but the loop, which has no model.
             owner ──── panel (React) ── the panel server (JSON API, local, key)
               │  └─── claude attach / agent view / Claude app: talks to any agent directly
               │
-   backlog.json (schema 5) + state/ (events, guard log, grants, seen, ci, loop heartbeat)
+   backlog.json (schema 5) + state/ (events, guard log, grants, seen, ci, loop heartbeat, groups)
               │
    foreman loop (plain process, launchd KeepAlive) ── every N s, per registered project:
       sources → answers → agents → queue → health → blockers → launch
@@ -93,7 +93,9 @@ A project's repo is its own clone, beside its home: `~/Projects/<name>/repo` and
 A plain process, no model (`foreman loop`; `foreman launchd` prints two jobs, loop and panel, with `RunAtLoad` and `KeepAlive`; `--dir` writes them as files. Run from the installed plugin, a job's command names no version: at each start it runs the version of `foreman@foreman` Claude Code records as installed (`~/.claude/plugins/installed_plugins.json`, `foreman/launcher.py`), and it exits when another version is installed so launchd starts the new one (the loop before its next tick, the panel within 30 s); each version folder never changes, so a job never mixes two versions. Run from a plain checkout, the jobs name that checkout. Agents use the normal claude.ai login, so they show in the Claude app; the loop removes `CLAUDE_CODE_OAUTH_TOKEN` from every agent it launches. `foreman health` warns 3 days before the login expires and files a finding when it does not work (`claude auth status`)); one per registry (a lock file).
 Each tick, per project, each step isolated (an exception goes to `state/errors.jsonl`, which a health check turns
 into a finding), and inside a step each task isolated (a failure blocks that task with the reason; the others go
-on). The heartbeat is written before every step, so a long test run does not look like a dead loop.
+on). The heartbeat is written before every step, so a long test run does not look like a dead loop. A command run in its own session (the test command) is
+recorded in `state/groups.json` with its process group while it runs (`proc.run_allowing`); at start, before any tick, the loop kills (TERM, then KILL) the groups
+a previous loop left alive, and logs each in events; the check they belonged to stored no verdict, so it runs again.
 
 1. **heartbeat**: `state/loop.json`.
 2. **sources**: every executable in `<home>/sources/` prints JSON lines, each with a `key` (dedup). Without `task`,
