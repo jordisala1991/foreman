@@ -87,11 +87,6 @@ depends_on = ["foreman.providers"]
 path = "foreman.providers.gitrepo"
 layer = "adapters"
 depends_on = ["foreman.providers.repo"]
-# backlogfile: the backlog port's local adapter; the one module that names backlog.json.
-[[modules]]
-path = "foreman.providers.backlogfile"
-layer = "adapters"
-depends_on = ["foreman.providers.backlog"]
 
 # claude: the runner port's adapter; the one place that builds a claude command line.
 [[modules]]

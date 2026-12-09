@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 from fakegh import FakeGh
-from helpers import Env, fm, passed, set_backlog
+from helpers import Env, fm, passed
 
 from foreman import util
 from foreman.core.tasks.backlog import BacklogError, NoSnapshot
@@ -48,19 +48,13 @@ def scene(e: Env) -> tuple[dict[str, str], str]:
     return watch.needs(e.p), q
 
 
-def test_watch_prints_the_same_lines_on_github_as_on_the_file(fake_gh: FakeGh):
-    f = Env()
-    set_backlog(f, None)
-    on_file, q = scene(f)
-    g = Env()
-    on_github, same_q = scene(g)
-    assert same_q == q
-    assert on_file == {
+def test_watch_prints_the_needs_on_github(fake_gh: FakeGh):
+    on_github, q = scene(Env())
+    assert on_github == {
         f"q:{q}": f"TY-2 asks the owner ({q}): which one?",
         "accept:TY-3": "TY-3 waits for the owner's accept: three",
         "blocked:TY-1": "TY-1 blocked: needs X",
     }
-    assert on_github == on_file
 
 
 CRITERIA = "## Acceptance criteria\n- c"

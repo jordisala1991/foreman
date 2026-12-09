@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 from fakerepo import FakeRepo
-from helpers import Env
+from helpers import BACKLOG_TABLE, Env
 
 from foreman.core.project.config import Project
 from foreman.loop.launch import launch_free
@@ -22,7 +22,9 @@ class Setup:  # tables: foreman.toml [repos.*] tables, $T standing for the temp 
             f'[repos.api]\npath = "{t / "api"}"\n[repos.web]\npath = "{t / "web"}"\nworktrees = "{t / "webwts"}"\npost_create = {json.dumps(post_create)}\n'
         )
         (self.e.home / "foreman.toml").write_text(
-            f'[project]\nname = "toy"\nprefix = "TY"\nworktrees = "{t / "wts"}"\n[agents]\nslots = 2\nclaude = "{self.e.bin / "claude"}"\n{tables}'
+            f'[project]\nname = "toy"\nprefix = "TY"\nworktrees = "{t / "wts"}"\n[agents]\nslots = 2\nclaude = "{self.e.bin / "claude"}"\n'
+            + tables
+            + BACKLOG_TABLE
         )
         self.p = self.e.p = Project.load(self.e.home)
         self.fakes: dict[str, FakeRepo] = {}

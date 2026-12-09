@@ -1,4 +1,4 @@
-"""A project: a home folder holding `foreman.toml` (the owner's settings), `backlog.json` and `state/`; the code lives in
+"""A project: a home folder holding `foreman.toml` (the owner's settings, with its `[backlog]` table) and `state/`; the code lives in
 the repo `foreman.toml` points to (`[project] repo`, or several `[repos.<key>]` tables: a task runs in its own, `for_task`). The
 registry (`~/.config/foreman/projects.json`, or $FOREMAN_REGISTRY) lists the homes the loop and the panel serve. A project owns
 its home, its repos, its worktrees folder and the umbrella folder set in `[project] umbrella`: `foreman` run in any of
@@ -7,7 +7,7 @@ them works on it (the deepest folder wins)."""
 import dataclasses
 import tomllib
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Self
 
@@ -72,8 +72,8 @@ class ProjectError(Exception):
 @dataclass
 class Project:
     home: Path
-    cfg: dict[str, dict[str, Any]] = field(default_factory=dict[str, dict[str, Any]])
-    board: backlog_table.Board | None = None  # [backlog]: the tasks are the issues of a repo on a Board; None: the local file
+    cfg: dict[str, dict[str, Any]]
+    board: backlog_table.Board  # [backlog]: the tasks are the issues of a repo on a Board
 
     @classmethod
     def load(cls, home: str | Path) -> Self:

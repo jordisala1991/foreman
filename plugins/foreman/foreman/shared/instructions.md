@@ -11,7 +11,7 @@ command. A new repo needs `claude` opened in it once, so that it trusts the fold
 
 ## The backlog
 
-The backlog is `backlog.json` in the home and **is changed only with `foreman`**: never by hand, nor in another file or tool.
+The backlog is the project's GitHub issues on its Board and **is changed only with `foreman`**: never by hand, nor in another file or tool.
 
 - `foreman list` (and `--all`): the open tasks and the pending questions. `foreman show {prefix}-3`: one task whole.
 - A task with acceptance criteria goes through planning (an agent writes the plan, without touching the criteria) and
@@ -39,4 +39,4 @@ per PR. Agents never split tasks.
 
 - No coding in this session: not in the home nor in {repos}, where work is integrated and must stay clean. The code
   is written by the tasks' agents.
-- No hand edit of `backlog.json`.
+- No hand edit of the backlog.

@@ -9,7 +9,7 @@ Nothing needs keeping alive but the loop, which has no model.
             owner ──── panel (React) ── the panel server (JSON API, local, key)
               │  └─── claude attach / agent view / Claude app: talks to any agent directly
               │
-   backlog.json (schema 5) + state/ (events, guard log, grants, seen, ci, loop heartbeat, groups)
+   the backlog (GitHub issues on a Board) + state/ (events, guard log, grants, seen, ci, loop heartbeat, groups)
               │
    foreman loop (plain process, launchd KeepAlive) ── every N s, per registered project:
       sources → answers → agents → queue → health → blockers → launch
@@ -24,7 +24,7 @@ Python stdlib only (3.11+, `tomllib`); the panel is React/Vite source in `panel/
 
 ## A project
 
-A *home* folder: `foreman.toml` (the owner's settings), `backlog.json`, `state/`, `worktrees/`, optional `sources/`.
+A *home* folder: `foreman.toml` (the owner's settings, with its `[backlog]` table), `state/`, `worktrees/`, optional `sources/`.
 `foreman.toml` points to the repo (`[project] repo`, `main`, `prefix`, `branch_prefix`; `public = true` for a public repo,
 off by default: «GitHub provider»). The registry
 (`~/.config/foreman/projects.json` or `$FOREMAN_REGISTRY`) lists the homes the loop and the panel serve. Several repos are
@@ -36,8 +36,8 @@ it. Every setting is per project: `[agents] slots` (how many at once), models, e
 autonomy`, `provider`, `strategy`, `test`, `test_timeout_seconds` (seconds the test command may run itself, default 900; the time it waits in `foreman lock` is not counted), `[risk.high]`, `[risk.medium]` (label → path patterns); `[guard] ask`;
 `[health]` timings; `[[recurring]]` entries (see Recurring tasks). With several repos, `[merge]` and `[risk]` are the defaults a repo's own tables override (see
 Several repos).
-`foreman init` makes `foreman.toml`, `backlog.json` and `instructions.md` (the owner's own rules), never overwrites a file of the
-home, and prints the two lines that install the plugin. The plugin (`foreman@foreman`, marketplace `foreman`, from this repo's branch
+`foreman init` makes `foreman.toml` (with `[backlog]` from `--backlog-repo OWNER/NAME --board N`) and `instructions.md` (the owner's own rules), never overwrites a file of the
+home, and prints `foreman backlog setup` and the two lines that install the plugin. The plugin (`foreman@foreman`, marketplace `foreman`, from this repo's branch
 `foreman-next`; no `version` anywhere, so Claude Code's version is the commit and every merge reaches it) gives a
 session in any folder of a registered project the skill `foreman:define-task` (its values from `foreman project`), the shared
 instructions with the project's values plus `<home>/instructions.md` (the SessionStart hook `foreman session-context`; `bin/foreman` re-executes under a newer `python3` from PATH or names the minimum, and the hook leaves that line for `foreman health`), and
@@ -579,7 +579,7 @@ This section is the definition: where every key of a task goes, the statuses, th
 questions live, and the subtasks that build it. D2 (the port), D3 (`[backlog]`, `foreman backlog setup` and the reads, in
 `providers/github/`: api, board, issues, backlog) and D4 (the writes: one diff-based `edit()` read back, in apply, writes and files;
 the pure parts in `core/tasks/`: changes, drags) are built; D6's `foreman backlog cutover` moved each project's open tasks to its Board and is gone (FN-593, after the last project,
-ingot, was on its Board); for a project still on its local file (the tests) the lines about `backlog.json` elsewhere in this document stay true. The evidence log is `<home>/plans/FN-234-evidence.md` («E1»-«E8»); the reference design (how the
+ingot, was on its Board); the local file's adapter is gone too (FN-595, «Removing the local backlog»): every project is on a Board, and the lines elsewhere in this document about a project on the local file are history. The evidence log is `<home>/plans/FN-234-evidence.md` («E1»-«E8»); the reference design (how the
 reference workspace keeps its backlog on GitHub) is `<home>/plans/FN-140-reference.md`.
 
 ### Decisions
@@ -589,7 +589,7 @@ The owner's chat for FN-140 (2026-11-21), one line each:
 - `decision.where`: the issues of fm's repo and one Board of the owner for fm; set per project in `foreman.toml`; the old foreman's own backlog is not touched.
 - `decision.local`: what an agent run produces stays local in the home, keyed by the task: agent, sessions, branch, worktree, check, report, rework, misled, review files, events, metrics.
 - `decision.questions`: questions to the owner stay in foreman (answer/allow/deny, panel); while one is open the task's GitHub issue carries a label so the Board shows it.
-- `decision.port`: a backlog port with two implementations: the local file (projects without GitHub settings: the sandbox, the tests) and GitHub.
+- `decision.port`: a backlog port with two implementations: the local file (projects without GitHub settings) and GitHub; the local file was removed in FN-595.
 - `decision.reading`: a cheap read each pass and a full read only on change; rate limits stop calls until the reset, never a retry loop; a list over its limit is an error, never a silent drop (the cheap read is replaced by FN-234's `decision.reading` below).
 - `decision.writing`: text written to an issue is cleaned of ANSI escapes and C0 controls but newline and tab (`issues.clean`), because GitHub stores ESC as `^[` and the read-back would differ; every write is read back; Status set on the Board; close = done, closed as not planned = canceled, duplicate = duplicate.
 - `decision.claim`: one loop (this Mac) owns the Board for now; multi-person claiming is out of scope.
@@ -605,7 +605,7 @@ The owner's answers to FN-234 Q2 (2026-11-21, «all five as you recommend»):
 - `decision.term`: **Board** joins `GLOSSARY.md`.
 
 And this definition's own:
-- `decision.config`: `foreman.toml` gets a table `[backlog]` with `kind = "github"`, `repo = "owner/name"`, `project = <Board number>` and an optional `owner` (the Board owner's login, default the repo's owner). A project without the table keeps its local file, so the sandbox and the tests change nothing.
+- `decision.config`: `foreman.toml` gets a table `[backlog]` with `kind = "github"`, `repo = "owner/name"`, `project = <Board number>` and an optional `owner` (the Board owner's login, default the repo's owner). A project without the table keeps its local file (removed in FN-595: a home without the table is a `ProjectError`).
 - Field and option ids are found by name when the loop starts and again when a write names one that is missing: the names are the contract, no ids in `foreman.toml`.
 
 ### How it was tried
@@ -767,48 +767,42 @@ These replace FN-140's planned subtasks 2-5: 2 (the port) and 5 (migration) kept
 - The PR's link to its task beyond the text `Task: #n` (no `Closes`, no linked-branch API): not tried.
 - Migrating closed tasks: they stay in the old file (an open task's closed subtasks and blockers are read from there).
 
-## Removing the local backlog (FN-570: defined, not built)
+## Removing the local backlog (FN-570: defined; built in FN-595)
 
 fm keeps one backlog adapter, GitHub. The local file's adapter, its `backlog.json` handling and `foreman init`'s
 `backlog.json` go; a live proof gets a disposable backlog from a `gh` stand-in built on `FakeGh`. Every registered
-home is already on a Board, the sandbox last (2026-12-09). Until the subtasks below are built, the lines elsewhere in this document
-about a project on its local file stay true. Checked on 2026-12-09 at `19571a9`; the drafts are in `<home>/reports/FN-570.md`.
+home is already on a Board, the sandbox last (2026-12-09). The lines elsewhere in this document
+about a project on its local file are history. Checked on 2026-12-09 at `19571a9`; the drafts are in `<home>/reports/FN-570.md`.
 
-### What goes
+### What went (FN-595)
 
-- `providers/backlogfile.py` (`BacklogFile`, 84 lines) and `registry._make`'s file branch (`providers/registry.py:43-44`).
-- `Project.board`'s `None` (`core/project/config.py:76`): a home without `[backlog]` is a `ProjectError` from `Project.load`
-  naming the table, so `registry.setup_board`'s «no [backlog] table» check goes too.
-- In `core/tasks/backlog.py`: the docstring's «one `backlog.json` … schema 5» (`:1-3`), `new_id` (`:117`, used only by the
-  file adapter) and the file's bookkeeping keys `schema_version` and `updated` in `empty()` (`:90-91`; `empty()` stays, the
-  GitHub adapter and the panel build on it).
-- `Backlog.create` (`providers/backlog.py:29`): only `foreman init` calls it (`ui/cli/init.py:17`), and on GitHub it does
-  nothing (`providers/github/backlog.py:158`).
-- `foreman init` (`ui/cli/init.py`) stops making `backlog.json`: it takes `--backlog-repo OWNER/NAME` and `--board N`
-  (`--repo` is the code repo, `--project` the global project name: `ui/cli/parser.py:37,175`), checks them with
-  `backlog_table.board` (`core/project/backlog_table.py:34`) and writes `backlog_table.table` (`:22`) into the new
-  `foreman.toml` (it no longer carries the «point fm back» comment, FN-593); `kind = "github"` alone would not load (`repo` and `project` are required, `:44-52`). It prints
-  `foreman backlog setup` as the next step. The two flags are required only when `init` creates `foreman.toml`; an
-  existing one is never changed (as today), and without `[backlog]` `Project.load` refuses it naming the table. The
-  Verify recipe keeps its `foreman init --repo $S/app` line: since FN-592 it writes the copy's `[backlog]` before it.
-- The tests that build a home on the file (`tests/helpers.py:194` and the others the plan lists) move to `FakeGh`
-  (`tests/fakegh.py`), and the docs that name the file (this document, `README.md`, the shared instructions, the
-  define-task skill). `GLOSSARY.md`'s **Home** line is the owner's: the subtask proposes its new text, never edits it.
+- The local adapter (`BacklogFile`, its module under `providers/`) and `registry._make`'s file branch.
+- `Project.board`'s `None`: a home without `[backlog]` is a `ProjectError` from `Project.load` naming the table
+  (`backlog_table.parse`), so `registry.setup_board`'s «no [backlog] table» check went too.
+- In `core/tasks/backlog.py`: the docstring's «one `backlog.json` … schema 5», `new_id` (used only by the file adapter) and
+  the file's bookkeeping keys `schema_version` and `updated` in `empty()` (`empty()` stays, the GitHub adapter and the panel
+  build on it).
+- `Backlog.create`: only `foreman init` called it, and on GitHub it did nothing.
+- `foreman init` no longer makes `backlog.json`: it takes `--backlog-repo OWNER/NAME` and `--board N` (`--repo` is the code
+  repo, `--project` the global project name), checks them with `backlog_table.board` and writes `backlog_table.table` into
+  the new `foreman.toml`. It prints `foreman backlog setup` as the next step. The two flags are required only when `init`
+  creates `foreman.toml`; an existing one is never changed, and without `[backlog]` `Project.load` refuses it naming the
+  table. The Verify recipe keeps its `foreman init --repo $S/app` line: it writes the copy's `[backlog]` before it.
+- The tests that built a home on the file moved to `FakeGh` (`tests/fakegh.py`) or to a `[backlog]` table
+  (`BACKLOG_TABLE`), and the docs that named the file (this document, `README.md`, the shared instructions, the
+  define-task skill) stopped offering it. `GLOSSARY.md`'s **Home** line is the owner's: the subtask proposed its new text.
 
 ### What stays, and why
 
 - **The frozen read.** Five registered homes (fm, baby-tramites, foreman-dashboard, factory, ingot) hold the
-  `backlog.json` their cutover froze; its closed tasks feed the panel's recent list and the metrics through `GitHubBacklog`'s join
-  (`providers/github/backlog.py:50-53`), and `find` looks an old id up in it (`:137`). The read moves into `files.Files`
-  (`providers/github/files.py`, next to `closed`, the other source of closed tasks): the file's tasks, `[]` when it is
-  absent; `GitHubBacklog` loses its `old` callable (`:29`). It becomes the one module that names `backlog.json`.
+  `backlog.json` their cutover froze; its closed tasks feed the panel's recent list and the metrics through `GitHubBacklog`'s
+  join, and `find` looks an old id up in it. The read lives in `files.Files.frozen` (`providers/github/files.py`, next to
+  `closed`, the other source of closed tasks): the file's tasks, `[]` when it is absent, a `BacklogError` naming the file
+  for a row without a text id and status. `files.Files` is the one module that names `backlog.json`.
 - `legacy-ids.json` and `state/closed.json`: unchanged. `Backlog` stays a port (GitHub is an external system);
-  `BacklogBase` stays, its docstring no longer saying «both adapters».
-- **The lock** (`tests/test_backlog_only_in_adapter.py`): same text and rule, its expected set becomes
-  `{"providers/github/files.py"}`. Appending `X = "backlog.json"` to `steps/metrics.py` fails it today (`1 failed`,
-  `{'providers/b…s/metrics.py'} == {'providers/backlogfile.py'}`) and fails it the same way after the move.
-- Also the file adapter's `tach.toml` entry (`:90-94`), its lines in «Architecture» and «Ports», and the user text that
-  offers it (`providers/registry.py:65`, «or the local file»).
+  `BacklogBase` stays.
+- **The lock** (`tests/test_backlog_only_in_adapter.py`): same text and rule, its expected set is
+  `{"providers/github/files.py"}`; appending `X = "backlog.json"` to `steps/metrics.py` fails it.
 
 ### The cutover is gone; every home is on a Board
 
@@ -851,7 +845,7 @@ adapter (product code only tests use). Built in FN-592: `tests/ghstandin.py` imp
    and drops the `[backlog]` its copy of the sandbox's `foreman.toml` would carry.
 4. Remove the cutover: done (FN-593).
 5. The tests on `FakeGh`: FN-594.
-6. Remove the local adapter: FN-595 (after FN-594).
+6. Remove the local adapter: done (FN-595).
 
 ### Left out
 
@@ -1268,8 +1262,8 @@ its own layer and the ones below, never above. Three leaf files stay at `foreman
 | steps | `foreman/steps/` | sources, release, talk, recover, reviewing, mechanic, folders, notify, parents, metrics, schedule, live, watch, `health/`: health, checks, main_tests, notes, report, orca, repos | one step of a tick, or a view over several pieces |
 | services | `foreman/services/` | `agents/`: brief, worktree, launch, running, relaunch · `delivery/`: git, check, merge, pulls, mergecheck · lock, launchd, runsource, scratch | the outside world: processes, the lock, git through `Repo` and agents through `Runner`; called by steps |
 | registry | `foreman/providers/registry.py` | | picks the adapter, and hands out the repo, the runner and the backlog (`registry.repo(p)`, `registry.runner(p)`, `registry.rows(p)`, `registry.backlog(p)`; `registry.tick_scope(p)` makes a tick load the backlog once) (the only importer of the adapters outside `providers/`, save `steps/health/checks.py` and `steps/health/orca.py`; enforced by `tests/test_adapters_only_through_registry.py`, not by tach) |
-| adapters | `foreman/providers/` | local · `github/`: provider, types, checks, review, api, board, issues, backlog, apply, writes, files, public · gitrepo · backlogfile · `claude/`: sessions, rows, login · `orca/`: cli, settings, coordinator, rows, sessions, hooks | one per platform, `gitrepo` (the one module that runs git on a repo), `backlogfile` (the `Backlog`'s local adapter, the one module that names `backlog.json`), `claude` (the one that builds a claude command line) and `orca` (agents as Orca chats), the `Runner`'s adapters; they see their port, never the loop or each other |
-| ports | `foreman/providers/` | `__init__.py` · repo · runner · backlog · backlogbase | the `Provider` interface; `Repo`, every git operation on a repo (typed: heads, diff counts, conflicts, worktrees, the merge outcome); `Runner`, every agent session (typed: `State`, `SessionRef`, `Rows`); `Backlog`, every read and write of the backlog (tasks cross it as dicts); `BacklogBase`, the seven `Backlog` writes both adapters inherit, each inside the adapter's own `edit()` |
+| adapters | `foreman/providers/` | local · `github/`: provider, types, checks, review, api, board, issues, backlog, apply, writes, files, public · gitrepo · `claude/`: sessions, rows, login · `orca/`: cli, settings, coordinator, rows, sessions, hooks | one per platform, `gitrepo` (the one module that runs git on a repo), `claude` (the one that builds a claude command line) and `orca` (agents as Orca chats), the `Runner`'s adapters; they see their port, never the loop or each other |
+| ports | `foreman/providers/` | `__init__.py` · repo · runner · backlog · backlogbase | the `Provider` interface; `Repo`, every git operation on a repo (typed: heads, diff counts, conflicts, worktrees, the merge outcome); `Runner`, every agent session (typed: `State`, `SessionRef`, `Rows`); `Backlog`, every read and write of the backlog (tasks cross it as dicts); `BacklogBase`, the seven `Backlog` writes the adapter (`GitHubBacklog`) inherits, each inside the adapter's own `edit()` |
 | proc | `foreman/proc.py` | | the one module that runs programs |
 | core | `foreman/core/` | `project/`: config, registry, repos, plugin, recurring_table, backlog_table · `tasks/`: backlog, questions, blockers, subtasks, tasktypes, taskrepo, listing, editing, recurring, board, ids, issues, changes, drags, runs, recovery, chains · `review/`: verdict, inline, describe, evidence, reviews, outgoing, session · `rules/`: risk, decide · `oversight/`: guard, shellscope, diagnosis, costs | vocabulary, pure rules and the plain files that do not vary |
 
@@ -1304,7 +1298,6 @@ modules = [
   { path = "foreman.providers.github", layer = "adapters", depends_on = ["foreman.providers"] },
   { path = "foreman.providers.local", layer = "adapters", depends_on = ["foreman.providers"] },
   { path = "foreman.providers.gitrepo", layer = "adapters", depends_on = ["foreman.providers.repo"] },
-  { path = "foreman.providers.backlogfile", layer = "adapters", depends_on = ["foreman.providers.backlog"] },
   { path = "foreman.providers.claude", layer = "adapters", depends_on = ["foreman.providers.runner"] },
   { path = "foreman.providers.orca", layer = "adapters", depends_on = ["foreman.providers.runner"] },
   { path = "foreman.providers", layer = "ports" },
@@ -1356,8 +1349,7 @@ the config, the clock. A new port needs a second real implementation or a system
 task.
 `Runner` (FN-213, built): the agents' sessions, `providers/runner.py`; adapters `claude` (`providers/claude/`) and `orca` (`providers/orca/`, FN-216); two real implementations.
 `Backlog` (FN-235, built): every read and write of the backlog, `providers/backlog.py`, through `registry.backlog(p)`
-(`find(id)` reads one task now, also one the open read does not hold); adapters `backlogfile` (`<home>/backlog.json`) and,
-with `[backlog]`, `github/backlog` (FN-236: reads; FN-237: writes; FN-140, «The backlog on GitHub»).
+(`find(id)` reads one task now, also one the open read does not hold); adapter `github/backlog` (FN-236: reads; FN-237: writes; FN-140, «The backlog on GitHub»).
 
 ### The JSON reads (FN-359)
 

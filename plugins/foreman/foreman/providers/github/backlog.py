@@ -1,5 +1,5 @@
 """The backlog port's GitHub adapter (DESIGN.md «The backlog on GitHub»): the open tasks are the open issues with a card on
-the project's Board, read in one request; the closed ones come from the old file and `<home>/state/closed.json`; a blocker
+the project's Board, read in one request; the closed ones come from the frozen `backlog.json` and `<home>/state/closed.json`; a blocker
 closed on GitHub that neither holds is a stub; each task's local keys and the questions are local files (`files.Files`).
 Every write goes through `edit()`, which writes only what changed and reads it back (`apply`); `add` files. The pass's read
 (a shared instance's first, `registry.tick_scope`), every write and its snapshot update run under the backlog lock
@@ -9,7 +9,7 @@ side of the open tasks is saved (`backlog-cards.json`); a `seen` instance (`regi
 import contextlib
 import copy
 import dataclasses
-from collections.abc import Callable, Generator
+from collections.abc import Generator
 from typing import Unpack
 
 from ... import util
@@ -26,15 +26,14 @@ from .issues import Read, read_one, read_open
 
 
 class GitHubBacklog(BacklogBase):
-    def __init__(self, p: Project, b: Board, old: Callable[[], Data], shared: bool = False, seen: bool = False) -> None:
+    def __init__(self, p: Project, b: Board, shared: bool = False, seen: bool = False) -> None:
         self.p = p
         self.b = b
-        self.old = old  # the old file's backlog: its closed tasks stay there
         self.shared = shared
         self.seen = seen  # serves the saved cards, never the Board
         self.api = Api(p.state / STOP_FILE)
         self.prefix = str(p.get("project", "prefix"))
-        self.files = Files(p.state)
+        self.files = Files(p.state, p.home)
         self.lock = p.state / "backlog"  # util.file_lock adds .lock
         self.kept: tuple[Read, Data] | None = None  # a shared instance's Board read and its data
 
@@ -47,7 +46,7 @@ class GitHubBacklog(BacklogBase):
 
     def _join(self, cards: Cards) -> Data:
         """The backlog from the Board's cards, the closed tasks and the local files, read now."""
-        runs, old = self.files.runs(), {t["id"]: t for t in self.old()["tasks"]}
+        runs, old = self.files.runs(), self._frozen()
         closed = [t for t in old.values() if t["status"] in CLOSED]
         held = {t["id"] for t in closed}  # an id is looked up in the old file before the number, as `find` does
         mine = [with_old_blockers(t, old) for t in cards.tasks if t["id"] not in held]
@@ -56,6 +55,10 @@ class GitHubBacklog(BacklogBase):
             out.setdefault(t["id"], t)
         decisions, resolved = self.files.questions()
         return {**empty(), "tasks": list(out.values()), "decisions": decisions, "decisions_resolved": resolved}
+
+    def _frozen(self) -> dict[str, Task]:
+        """The frozen file's tasks by id: its closed ones stay there, its open ones' blockers are read from it."""
+        return {t["id"]: t for t in self.files.frozen()}
 
     def _data(self, read: Read) -> Data:
         return self._join(self._cards(read))
@@ -133,10 +136,8 @@ class GitHubBacklog(BacklogBase):
         legacy = self._where().legacy
         if tid in legacy:
             return self._live(tid, legacy[tid], legacy)
-        try:
-            return get(self.old(), tid)
-        except BacklogError:
-            pass
+        if tid in (old := self._frozen()):
+            return old[tid]
         n = ids.number(self.prefix, tid, {})
         if n is None:
             raise BacklogError(f"no task {tid}")
@@ -152,11 +153,7 @@ class GitHubBacklog(BacklogBase):
             raise BacklogError(f"no task {tid}: there is no #{n}")
         if not i.carded:
             raise BacklogError(f"no task {tid}: #{n} is not on the Board")
-        old = {t["id"]: t for t in self.old()["tasks"]}
-        return joined(with_old_blockers(self._where().task(i), old), self.files.runs().get(tid, {}))
-
-    def create(self) -> None:
-        """Nothing to create: the repo and the Board exist (`foreman backlog setup` makes the Board fm's)."""
+        return joined(with_old_blockers(self._where().task(i), self._frozen()), self.files.runs().get(tid, {}))
 
     def local(self, tid: str) -> Local | None:
         try:
@@ -174,7 +171,7 @@ class GitHubBacklog(BacklogBase):
             before = self._data(read)
             after = copy.deepcopy(before)
             yield after
-            old = {t["id"]: t for t in self.old()["tasks"]}  # its closed blockers are no issues: a write leaves them
+            old = self._frozen()  # its closed blockers are no issues: a write leaves them
             new = apply(self._where(), read, *({**x, "tasks": [without_old_blockers(t, old) for t in x["tasks"]]} for x in (before, after)))
             if new != read:
                 self.files.save_cards(self._cards(new))

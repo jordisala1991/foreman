@@ -89,7 +89,7 @@ class TestPluginTest:
         self.alpha(f'repo = "{self.repo}"')
         beta = self.root / "beta"
         beta.mkdir()
-        (beta / "foreman.toml").write_text(f'[project]\nname = "beta"\nrepo = "{self.repo}"\n', encoding="utf-8")
+        (beta / "foreman.toml").write_text(f'[project]\nname = "beta"\nrepo = "{self.repo}"\n{BACKLOG_TABLE}', encoding="utf-8")
         registry.register(beta)
         assert self.context(self.repo) == ""
 
@@ -135,7 +135,7 @@ class TestPluginTest:
 
     def test_a_new_home_adds_no_rules_until_the_owner_writes_them(self) -> None:
         self.home.mkdir(parents=True)
-        fm(self.home, "init", "--prefix", "AL", "--repo", str(self.repo))
+        fm(self.home, "init", "--prefix", "AL", "--repo", str(self.repo), "--backlog-repo", "o/r", "--board", "1")
         assert (self.home / "instructions.md").is_file()
         assert "Rules of this project" not in plugin.instructions(Project.load(self.home))
 

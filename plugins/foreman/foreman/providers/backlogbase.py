@@ -1,5 +1,5 @@
-"""The `Backlog` writes both adapters share: each changes the data inside the adapter's own `edit()`, then writes the
-task's events. `BacklogFile` and `GitHubBacklog` inherit them."""
+"""The `Backlog` writes the adapter shares: each changes the data inside the adapter's own `edit()`, then writes the
+task's events. `GitHubBacklog` inherits them."""
 
 from abc import ABC, abstractmethod
 from contextlib import AbstractContextManager

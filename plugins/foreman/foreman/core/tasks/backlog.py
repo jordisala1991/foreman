@@ -1,6 +1,6 @@
-"""The backlog: one `backlog.json` in today's foreman format (schema 5: tasks with id XX-n, title, status, detail,
-acceptance {goal, criteria, verdict}, result, priority; decisions), plus new keys. Read and written through the backlog port
-(`providers/backlog.py`); here, its vocabulary and the pure functions on its data.
+"""The backlog's data: tasks with id XX-n, title, status, detail, acceptance {goal, criteria, verdict}, result, priority;
+decisions. Read and written through the backlog port (`providers/backlog.py`); here, its vocabulary and the pure functions
+on its data.
 
 Statuses, and who moves a task between them (DESIGN.md has the picture):
   triage       filed by a health check or a source; waits for the owner's «go» (→ backlog or ready)
@@ -88,7 +88,7 @@ class Check(TypedDict, total=False):
 
 
 def empty() -> Data:
-    return {"schema_version": 5, "updated": "", "tasks": [], "decisions": [], "decisions_resolved": []}
+    return {"tasks": [], "decisions": [], "decisions_resolved": []}
 
 
 def tasks(d: Data) -> list[Task]:
@@ -112,12 +112,6 @@ def id_number(prefix: str, tid: str) -> int | None:
     """The number of a task id `PREFIX-<digits>`; None for any other id."""
     m = re.fullmatch(rf"{re.escape(prefix)}-(\d+)", tid)
     return int(m[1]) if m else None
-
-
-def new_id(p: Project, d: Data) -> str:
-    prefix = p.get("project", "prefix")
-    nums = [n for i in tasks(d) if (n := id_number(prefix, i["id"])) is not None]
-    return f"{prefix}-{max(nums, default=0) + 1}"
 
 
 STATUS_KINDS = {"in review": "built"}  # the kind of the event a status move writes; any other move is `other`

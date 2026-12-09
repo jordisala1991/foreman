@@ -2,14 +2,15 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from helpers import BACKLOG_TABLE
+
 from foreman.core.project.config import Project
 from foreman.core.rules import risk
 
 
 def project(toml: str = "") -> Project:
     d = Path(tempfile.mkdtemp())
-    if toml:
-        (d / "foreman.toml").write_text(toml)
+    (d / "foreman.toml").write_text(toml + "\n" + BACKLOG_TABLE)
     return Project.load(d)
 
 
@@ -125,7 +126,7 @@ def repos_project(tables: str) -> Project:
     """A project of `[repos.*]` tables; `$T` stands for a temp folder holding the repos, the home is `$T/home`."""
     t = Path(tempfile.mkdtemp())
     (t / "home").mkdir()
-    (t / "home" / "foreman.toml").write_text(tables.replace("$T", str(t)))
+    (t / "home" / "foreman.toml").write_text(tables.replace("$T", str(t)) + "\n" + BACKLOG_TABLE)
     return Project.load(t / "home")
 
 

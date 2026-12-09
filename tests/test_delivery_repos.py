@@ -12,7 +12,7 @@ import fakegh
 import pytest
 from fakegh import FakeGh
 from fakerepo import FakeRepo
-from helpers import git, template_repo
+from helpers import BACKLOG_TABLE, git, template_repo
 from test_worktree_repos import Setup
 
 from foreman import util
@@ -108,7 +108,7 @@ def github_app() -> tuple[Path, GitHub]:
     home.mkdir()
     (home / "foreman.toml").write_text(
         f'[project]\nname = "toy"\nprefix = "TY"\nworktrees = "{tmp / "wts"}"\n'
-        f'[repos.app]\npath = "{app}"\nremote = "up"\n[repos.app.merge]\nprovider = "github"\n'
+        f'[repos.app]\npath = "{app}"\nremote = "up"\n[repos.app.merge]\nprovider = "github"\n' + BACKLOG_TABLE
     )
     gh = registry.get(Project.load(home).for_task({}))
     assert isinstance(gh, GitHub)

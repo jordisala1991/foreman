@@ -1,5 +1,5 @@
-"""The `[backlog]` table of foreman.toml (DESIGN.md «The backlog on GitHub»): where a project keeps its backlog when it is not
-the local file. Pure: raises ValueError, `config` turns it into a ProjectError."""
+"""The `[backlog]` table of foreman.toml (DESIGN.md «The backlog on GitHub»): where a project keeps its backlog.
+Pure: raises ValueError, `config` turns it into a ProjectError."""
 
 import re
 from dataclasses import dataclass
@@ -26,9 +26,11 @@ def table(b: Board) -> str:
     return f'\n[backlog]\nkind = "github"\nrepo = "{b.repo}"\nproject = {b.number}\n{owner}'
 
 
-def parse(raw: dict[str, Any]) -> Board | None:
-    """The project's Board; None without a `[backlog]` table."""
-    return board(raw["backlog"]) if "backlog" in raw else None
+def parse(raw: dict[str, Any]) -> Board:
+    """The project's Board; a home without a `[backlog]` table is an error."""
+    if "backlog" not in raw:
+        raise ValueError("no [backlog] table in foreman.toml: the tasks are a repo's issues on a Board")
+    return board(raw["backlog"])
 
 
 def board(raw: object) -> Board:

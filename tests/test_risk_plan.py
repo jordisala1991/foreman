@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from helpers import Env, fm
+from helpers import BACKLOG_TABLE, Env, fm
 from test_review_rules import commit
 
 from foreman.core.project.config import Project
@@ -18,7 +18,9 @@ from foreman.providers import registry
 
 
 def project() -> Project:
-    return Project.load(Path(tempfile.mkdtemp()))
+    d = Path(tempfile.mkdtemp())
+    (d / "foreman.toml").write_text(BACKLOG_TABLE)
+    return Project.load(d)
 
 
 def facts(files: dict[str, int], plan: Plan | None = None) -> risk.Facts:
