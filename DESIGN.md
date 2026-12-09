@@ -579,7 +579,7 @@ This section is the definition: where every key of a task goes, the statuses, th
 questions live, and the subtasks that build it. D2 (the port), D3 (`[backlog]`, `foreman backlog setup` and the reads, in
 `providers/github/`: api, board, issues, backlog) and D4 (the writes: one diff-based `edit()` read back, in apply, writes and files;
 the pure parts in `core/tasks/`: changes, drags) are built; D6's `foreman backlog cutover` moved each project's open tasks to its Board and is gone (FN-593, after the last project,
-ingot, was on its Board); for a project still on its local file (the sandbox, the tests) the lines about `backlog.json` elsewhere in this document stay true. The evidence log is `<home>/plans/FN-234-evidence.md` («E1»-«E8»); the reference design (how the
+ingot, was on its Board); for a project still on its local file (the tests) the lines about `backlog.json` elsewhere in this document stay true. The evidence log is `<home>/plans/FN-234-evidence.md` («E1»-«E8»); the reference design (how the
 reference workspace keeps its backlog on GitHub) is `<home>/plans/FN-140-reference.md`.
 
 ### Decisions
@@ -847,15 +847,15 @@ adapter (product code only tests use). A script in `tests/` imports `FakeGh` (`t
 
 1. Ingot's backlog on GitHub: done (Board 14, 2026-12-08).
 2. A `gh` stand-in for live proofs, and the Verify recipe on it: FN-592.
-3. The registered sandbox on a scratch repo: done (Board 15, 2026-12-09). The Verify recipe already drops the `[backlog]`
-   its copy of the sandbox's `foreman.toml` would carry and runs on the stand-in (FN-592's change to `<home>/verify.md`).
+3. The registered sandbox on a scratch repo: done (Board 15, 2026-12-09). `<home>/verify.md` is already edited for the stand-in
+   (it drops the `[backlog]` its copy of the sandbox's `foreman.toml` would carry); it runs on it once FN-592 lands.
 4. Remove the cutover: done (FN-593).
 5. The tests on `FakeGh`: FN-594.
 6. Remove the local adapter: FN-595 (after FN-594).
 
 ### Left out
 
-- Merging the frozen tasks into `state/closed.json`, or deleting the four frozen files: they feed the recent list as they are.
+- Merging the frozen tasks into `state/closed.json`, or deleting the five frozen files: they feed the recent list as they are.
 - Folding `BacklogBase` into `GitHubBacklog`: one subclass left, no criterion asks for it.
 - An `owner` flag on `init`: edit the table.
 - Modelling a `provider = "github"` project's `gh` calls in the stand-in: refused by design; the recipe's project is local.
