@@ -26,7 +26,7 @@ def record_main_tests(p: Project, head: str, key: str = "") -> None:
         result = "flaky" if again == "pass" else again if again == check.INCONCLUSIVE else result
     if result == check.INCONCLUSIVE:
         return
-    file = p.state / (f"ci-{key}.json" if key else "ci.json")
+    file = p.main_ci(key)
     before = util.read_json(file, {})
     since = before.get("since") if before.get("result") == "fail" == result and before.get("since") else util.now()
     util.write_json(file, {"head": head, "at": util.now(), "result": result, "tail": tail, "since": since})
@@ -41,7 +41,7 @@ def _repo_tests(p: Project, v: Project, key: str, run: bool) -> list[Finding]:
     cmd = v.get("merge", "test")
     if not cmd:
         return []
-    file = p.state / (f"ci-{key}.json" if key else "ci.json")
+    file = p.main_ci(key)
     head = registry.repo(v).find(v.get("project", "main"))
     ci = util.read_json(file, {})
     due = decide.main_tests_due(ci.get("head"), head, util.age_s(ci.get("at")), int(p.get("health", "ci_every_minutes")))

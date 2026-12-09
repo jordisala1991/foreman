@@ -212,6 +212,10 @@ class Project:
         """The tasks' events: one line per step of a task's path, in time order."""
         return self.state / "events.jsonl"
 
+    def main_ci(self, key: str = "") -> Path:
+        """Main's test result: ci.json, or ci-KEY.json for a repo of several."""
+        return self.state / (f"ci-{key}.json" if key else "ci.json")
+
     @property
     def groups(self) -> Path:
         """The process groups of the commands the loop runs in their own session, while they run."""

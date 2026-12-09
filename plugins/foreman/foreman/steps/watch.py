@@ -64,7 +64,7 @@ def found(p: Project) -> list[Need]:
     for i in open_tasks:
         if i.get("blocked"):
             out.append(Need(f"blocked:{i['id']}", "blocked", i["id"], None, i["blocked"], _line(f"{i['id']} blocked: {i['blocked']}")))
-    ci = util.read_json(p.state / "ci.json", {})
+    ci = util.read_json(p.main_ci(), {})
     if ci.get("result") == "fail":
         out.append(Need(f"ci:{ci.get('since')}", "main", "", ci.get("since"), "tests fail on main", _line(f"main: tests fail (since {ci.get('since')})")))
     return out
