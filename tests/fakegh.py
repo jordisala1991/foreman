@@ -8,7 +8,7 @@ import json
 import re
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -76,6 +76,24 @@ class FakeGh:
     @staticmethod
     def _opts(names: Sequence[str]) -> list[dict[str, str]]:
         return [{"id": f"O-{n}", "name": n} for n in names]
+
+    def dump(self) -> dict[str, Any]:
+        """The state a live proof reads, as JSON-safe data: the Board, the labels, the issues and the pull requests."""
+        return {
+            "fields": self.fields,
+            "workflows": self.workflows,
+            "labels": sorted(self.labels),
+            "issues": {str(n): asdict(s) for n, s in self.issues.items()},
+            "prs": sorted(self.prs),
+        }
+
+    def load(self, d: dict[str, Any]) -> None:
+        """Set the state `dump` returned."""
+        self.fields = d["fields"]
+        self.workflows = d["workflows"]
+        self.labels = set(d["labels"])
+        self.issues = {int(n): Spec(**s) for n, s in d["issues"].items()}
+        self.prs = set(d["prs"])
 
     def add(self, number: int, **kw: Any) -> Spec:
         s = Spec(number, **kw)
