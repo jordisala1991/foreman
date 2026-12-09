@@ -790,7 +790,7 @@ about a project on its local file stay true. Checked on 2026-12-09 at `19571a9`;
   `foreman.toml` (it no longer carries the «point fm back» comment, FN-593); `kind = "github"` alone would not load (`repo` and `project` are required, `:44-52`). It prints
   `foreman backlog setup` as the next step. The two flags are required only when `init` creates `foreman.toml`; an
   existing one is never changed (as today), and without `[backlog]` `Project.load` refuses it naming the table. The
-  Verify recipe keeps its `foreman init --repo $S/app` line: FN-592 writes the copy's `[backlog]` before it.
+  Verify recipe keeps its `foreman init --repo $S/app` line: since FN-592 it writes the copy's `[backlog]` before it.
 - The tests that build a home on the file (`tests/helpers.py:194` and the others the plan lists) move to `FakeGh`
   (`tests/fakegh.py`), and the docs that name the file (this document, `README.md`, the shared instructions, the
   define-task skill). `GLOSSARY.md`'s **Home** line is the owner's: the subtask proposes its new text, never edits it.
@@ -828,12 +828,12 @@ per pass»).
 ### Live proofs: a `gh` stand-in
 
 The owner's decision (2026-12-08): not a scratch repo per proof (real writes, rate limit, cleanup), not a kept local
-adapter (product code only tests use). A script in `tests/` imports `FakeGh` (`tests/fakegh.py`), never copies it:
+adapter (product code only tests use). Built in FN-592: `tests/ghstandin.py` imports `FakeGh` (`tests/fakegh.py`), never copies it:
 - `FakeGh` gains a dump and a load of its state (`fields`, `workflows`, `labels`, `issues`, `prs`); the script, under
   `util.file_lock` on the state file, loads it, answers one call, saves it.
 - State: one JSON file in the throwaway folder, next to the `gh` wrapper the recipe puts first on PATH. The recipe checks
   `command -v gh` names the wrapper before anything runs.
-- A call `FakeGh` does not model (an `AssertionError` or a missing `_<Op>`, `tests/fakegh.py:110-120`) is refused:
+- A call `FakeGh` does not model (an `AssertionError` or a missing `_<Op>`, `tests/fakegh.py:132-138`) is refused:
   stderr `gh stand-in: not modelled: gh <args>`, exit 2, state not saved. stdin is read only when `--input` is in the
   arguments (a bare read hung `gh label create` to the 60 s timeout in the spike).
 - The recipe's copy of the sandbox gets `[backlog] kind = "github"`, `repo = "o/r"`, `project = 1` (what `FakeGh` models,
@@ -846,9 +846,9 @@ adapter (product code only tests use). A script in `tests/` imports `FakeGh` (`t
 ### The split
 
 1. Ingot's backlog on GitHub: done (Board 14, 2026-12-08).
-2. A `gh` stand-in for live proofs, and the Verify recipe on it: FN-592.
-3. The registered sandbox on a scratch repo: done (Board 15, 2026-12-09). `<home>/verify.md` is already edited for the stand-in
-   (it drops the `[backlog]` its copy of the sandbox's `foreman.toml` would carry); it runs on it once FN-592 lands.
+2. A `gh` stand-in for live proofs, and the Verify recipe on it: done (FN-592).
+3. The registered sandbox on a scratch repo: done (Board 15, 2026-12-09). `<home>/verify.md` runs on the stand-in (FN-592)
+   and drops the `[backlog]` its copy of the sandbox's `foreman.toml` would carry.
 4. Remove the cutover: done (FN-593).
 5. The tests on `FakeGh`: FN-594.
 6. Remove the local adapter: FN-595 (after FN-594).
