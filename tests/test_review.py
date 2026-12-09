@@ -4,8 +4,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from ghpath import GH
 from helpers import Env, fm, git
-from test_github import GH
 
 from foreman.core.review.inline import Review
 from foreman.loop import tick

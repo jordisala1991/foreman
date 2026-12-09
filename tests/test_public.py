@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 from fakegh import FakeGh
+from ghpath import GH
 from helpers import Env, fm, git, set_backlog
-from test_github import GH
 
 from foreman.core.project.config import Project, ProjectError
 from foreman.core.review import describe

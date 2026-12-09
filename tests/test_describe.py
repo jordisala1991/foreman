@@ -1,8 +1,8 @@
 """The report as the task's description: pure text rules, the PR on GitHub, and the panel."""
 
 import pytest
+from ghpath import GH
 from helpers import Env, git
-from test_github import GH
 
 from foreman.core.review import describe
 from foreman.loop import tick

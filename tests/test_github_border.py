@@ -5,7 +5,7 @@ import typing
 from typing import Any
 
 import pytest
-from test_github import GH
+from ghpath import GH
 
 from foreman import providers
 from foreman.providers import local, registry

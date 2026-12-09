@@ -7,6 +7,7 @@ import re
 import time
 from typing import Any, NamedTuple
 
+import pytest
 from fakerepo import FakeRepo
 from helpers import Env, fm
 from test_watch import CHECK, in_review, listing, parent, row, task
@@ -220,14 +221,18 @@ def test_a_done_tasks_closed_in_list_is_the_closed_show_prints(env: Env):
     assert listed[tid]["closed"] == read(env, "show", tid)["closed"]
 
 
-def test_a_done_task_sent_through_go_has_no_closed_in_list(env: Env):
+def test_a_done_task_is_not_sent_through_go_and_an_open_one_has_no_closed_in_list(env: Env):
     b = registry.backlog(env.p)
-    tid = b.add("t", criteria="c")
-    b.set_status(tid, "done")
-    fm(env.home, "go", tid)
-    row = {r["id"]: r for r in read(env, "list", "--json", "--all")}[tid]
-    assert row["status"] == "backlog"
-    assert row["closed"] is None
+    done = b.add("t", criteria="c")
+    b.set_status(done, "done")
+    with pytest.raises(SystemExit, match="fm changes no closed task on the Board"):
+        fm(env.home, "go", done)
+    let_in = b.add("u", status="triage", criteria="c")
+    fm(env.home, "go", let_in)
+    rows = {r["id"]: r for r in read(env, "list", "--json", "--all")}
+    assert rows[done]["status"] == "done" and rows[done]["closed"] is not None
+    assert rows[let_in]["status"] == "backlog"
+    assert rows[let_in]["closed"] is None
 
 
 def test_list_counts_only_owner_rejections_as_rework(fake_git: FakeRepo):

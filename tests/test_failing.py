@@ -2,8 +2,8 @@
 loop does with a task in review" that this adds. The owner only sees branches that pass."""
 
 import pytest
+from ghpath import GH
 from helpers import Env
-from test_github import GH
 from test_review_rules import commit, head, launched, take_note
 
 from foreman.loop import tick
