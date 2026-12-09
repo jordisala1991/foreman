@@ -87,3 +87,9 @@ def test_a_failure_whose_rerun_is_inconclusive_writes_nothing(fake_git: FakeRepo
     monkeypatch.setattr(check, "tests_at", mock.Mock(side_effect=results))
     assert main_tests.main_tests(e.p) == []
     assert not (e.home / "state/ci.json").exists()
+
+
+def test_main_ci_is_ci_json_for_no_key_and_ci_key_json_for_a_repo(fake_git: FakeRepo):
+    e = setup(fake_git, "true")
+    assert e.p.main_ci() == e.home / "state/ci.json"
+    assert e.p.main_ci("web") == e.home / "state/ci-web.json"
