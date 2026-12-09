@@ -16,6 +16,8 @@ for b in $(git -C "$root" for-each-ref --format='%(refname:short)' 'refs/heads/n
 done
 rm -rf "$run"
 mkdir -p "$run"
+sh "$root/tests/ghstandin.sh" "$run/bin" "$run/gh-state.json"
+. "$here/env.sh"
 git -C "$root" worktree add -q --orphan -b next/demo-textkit "$run/repo"
 cd "$run/repo"
 cat > textkit.py <<'PY'
@@ -59,9 +61,8 @@ PY
 git add -A
 git commit -qm "textkit: word_count, shout and a tiny CLI"
 
-export FOREMAN_REGISTRY="$run/registry.json"
 foreman="$root/plugins/foreman/bin/foreman"
-"$foreman" --home "$run/home" init --repo "$run/repo" --prefix TK >/dev/null
+mkdir -p "$run/home"
 cat > "$run/home/foreman.toml" <<TOML
 [project]
 name = "textkit"
@@ -69,6 +70,7 @@ prefix = "TK"
 repo = "$run/repo"
 main = "next/demo-textkit"
 branch_prefix = "next/demo-"
+remote = "none"
 
 [agents]
 slots = 2
@@ -82,7 +84,14 @@ test = "python3 -m unittest -q"
 [health]
 loop_seconds = 20
 stuck_minutes = 30
+
+[backlog]
+kind = "github"
+repo = "o/r"
+project = 1
 TOML
+"$foreman" --home "$run/home" init --repo "$run/repo" >/dev/null
+"$foreman" --home "$run/home" backlog setup
 "$foreman" --home "$run/home" add --ready "word_count counts wrong on empty text and repeated spaces" \
   --goal "word_count gives the number of words for any text" \
   --criteria "word_count('') == 0 and word_count('  a   b ') == 2, with tests for both; all tests pass" \
