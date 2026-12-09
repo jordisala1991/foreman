@@ -12,7 +12,7 @@
   "state_paused_tip": "El bucle no lanza agentes nuevos; los que trabajan siguen.",
   "state_silent_tip": "El bucle no ha pasado hace rato: arráncalo con `foreman loop` o su tarea de launchd.",
   "none_title": "Aún no hay ningún proyecto",
-  "none_how": "Crea uno y regístralo:",
+  "none_how": "Crea uno sobre un tablero de GitHub, regístralo y haz el tablero de fm:",
   "load_failed": "No se ha podido cargar.",
   "screen_failed": "La pantalla ha fallado.",
   "retry": "Reintentar",
