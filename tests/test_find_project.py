@@ -10,11 +10,10 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
+from helpers import BACKLOG_TABLE
 
-from foreman import util
 from foreman.core.project import registry
 from foreman.core.project.config import Project
-from foreman.core.tasks import backlog
 from foreman.providers import registry as provider_registry
 from foreman.ui.cli import main
 from foreman.ui.panel import views
@@ -46,8 +45,8 @@ class TestFindProjectTest:
         lines = f'name = "{name}"\nprefix = "{name[:2].upper()}"\n'
         if repo:
             lines += f'repo = "{self.dir(name + "-repo")}"\n'
-        (h / "foreman.toml").write_text(f'[project]\n{lines}{project_lines}\n[agents]\nclaude = "/usr/bin/false"\n{tail}', encoding="utf-8")
-        util.write_json(h / "backlog.json", backlog.empty())
+        (h / "foreman.toml").write_text(f'[project]\n{lines}{project_lines}\n[agents]\nclaude = "/usr/bin/false"\n{tail}{BACKLOG_TABLE}', encoding="utf-8")
+        provider_registry.setup_board(Project.load(h))
         provider_registry.backlog(Project.load(h)).add(f"{name.capitalize()} work", criteria="x")
         registry.register(h)
         return h

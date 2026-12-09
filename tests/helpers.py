@@ -1,5 +1,5 @@
-"""A temporary project: a git repo with one commit, a home with foreman.toml and an empty backlog, and a fake `claude`
-that records each launch and answers `claude agents --json` from a file the test controls."""
+"""A temporary project: a git repo with one commit, a home with foreman.toml whose backlog is a set-up Board on the test's
+FakeGh, and a fake `claude` that records each launch and answers `claude agents --json` from a file the test controls."""
 
 import ast
 import atexit
@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fakegh import FakeGh
 from fakerepo import FakeRepo
 
 from foreman import util
@@ -125,6 +126,28 @@ FAKE = textwrap.dedent("""\
 """)
 
 
+BACKLOG_TABLE = '[backlog]\nkind = "github"\nrepo = "o/r"\nproject = 1\n'  # repo o/r on Board 1 of o, the FakeGh's
+GH: list[FakeGh] = []  # the running test's FakeGh, set by the autouse fixture `fake_gh`
+
+
+def use_gh(fake: FakeGh) -> None:
+    GH[:] = [fake]
+
+
+def set_backlog(e: "Env", table: str | None) -> None:
+    """Replace the trailing `[backlog]` table of `e`'s foreman.toml with `table` (None: no table, the local file), and reload `e.p`."""
+    f = e.home / "foreman.toml"
+    toml = f.read_text()
+    f.write_text(toml[: toml.rindex("[backlog]")] + (table or ""))
+    e.p = Project.load(e.home)
+
+
+def passed(e: "Env") -> None:
+    """The loop's pass: one read of the Board, which saves the snapshot the panel and `watch` show."""
+    with registry.tick_scope(e.p):
+        registry.backlog(e.p).load()
+
+
 def git(repo: Path, *args: str) -> str:
     return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=True).stdout
 
@@ -159,8 +182,9 @@ def template_repo() -> Path:
 
 
 class Env:
-    def __init__(self, test: str = "", autonomy: str = "manual", slots: int = 2, repo: FakeRepo | None = None) -> None:
-        """With `repo` (the `fake_git` fixture), the repo folder is empty and the fake answers for git."""
+    def __init__(self, test: str = "", autonomy: str = "manual", slots: int = 2, repo: FakeRepo | None = None, setup: bool = True) -> None:
+        """With `repo` (the `fake_git` fixture), the repo folder is empty and the fake answers for git. The backlog is Board 1
+        on the test's FakeGh (`self.gh`), set up unless `setup` is False; its counters start at zero."""
         self.tmp = Path(tempfile.mkdtemp(prefix="fmtest-")).resolve()
         self.repo = self.tmp / "repo"
         self.fake = repo
@@ -190,10 +214,14 @@ class Env:
             [health]
             loop_seconds = 1
         ''')
+            + BACKLOG_TABLE
         )
-        util.write_json(self.home / "backlog.json", backlog.empty())
         self.p = Project.load(self.home)
         os.environ["FOREMAN_CLAUDE_PROJECTS"] = str(self.tmp / "transcripts")
+        self.gh = GH[0]
+        if setup:
+            registry.setup_board(self.p)
+            self.gh.settle()
 
     def fake_repo(self) -> FakeRepo:
         assert self.fake is not None

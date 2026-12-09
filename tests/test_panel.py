@@ -15,14 +15,14 @@ from urllib.parse import quote
 
 import pytest
 from fakerunner import FakeRows
-from helpers import Env, install_fm, version_folder
+from helpers import BACKLOG_TABLE, Env, install_fm, version_folder
 
 from foreman import launcher, util
 from foreman.core.project.config import Project
 from foreman.core.project.registry import register
 from foreman.core.tasks import backlog
 from foreman.providers import ProviderError, registry
-from foreman.providers.backlogfile import BacklogFile
+from foreman.providers.github.backlog import GitHubBacklog
 from foreman.providers.github.types import PermanentError, RateLimited, TransientError
 from foreman.providers.runner import State
 from foreman.ui.panel import server, views
@@ -37,10 +37,12 @@ def start_panel(t: Any) -> None:
     home = root / "demo"
     home.mkdir()
     # `claude` is /usr/bin/false: no real sessions are listed or stopped
-    (home / "foreman.toml").write_text('[project]\nname = "demo"\nprefix = "DE"\nrepo = "repo"\n\n[agents]\nclaude = "/usr/bin/false"\n', encoding="utf-8")
-    util.write_json(home / "backlog.json", backlog.empty())
+    (home / "foreman.toml").write_text(
+        f'[project]\nname = "demo"\nprefix = "DE"\nrepo = "repo"\n\n[agents]\nclaude = "/usr/bin/false"\n{BACKLOG_TABLE}', encoding="utf-8"
+    )
     register(home)
     t.p = Project.load(home)
+    registry.setup_board(t.p)
     t.triage = registry.backlog(t.p).add("A health finding", status="triage", criteria="it is gone")
     t.work = registry.backlog(t.p).add("Some work", status="ready", criteria="it works")
     registry.backlog(t.p).set_status(t.work, "in progress", agent={"name": "de-2", "short": "abc123"})
@@ -103,10 +105,10 @@ class TestPanel:
         "error", [RateLimited("spent until 12:00"), TransientError("gh: network"), PermanentError("gh: closed"), ProviderError("no repo x/y")]
     )
     def test_a_failed_github_call_on_a_write_is_answered_as_json(self, monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
-        def fail(self: BacklogFile, *args: object, **keys: object) -> NoReturn:
+        def fail(self: GitHubBacklog, *args: object, **keys: object) -> NoReturn:
             raise error
 
-        monkeypatch.setattr(BacklogFile, "set_status", fail)
+        monkeypatch.setattr(GitHubBacklog, "set_status", fail)
         code, body = self.call(f"/api/go?p=demo&id={self.triage}", "")
         assert (code, json.loads(body)) == (503, {"error": str(error)})
 

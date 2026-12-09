@@ -5,11 +5,14 @@ from collections.abc import Iterator
 from typing import Any
 from unittest import mock
 
+import helpers
 import pytest
+from fakegh import FakeGh
 from fakerepo import FakeRepo
 from fakerunner import FakeRunner
 from helpers import Env
 
+from foreman import proc
 from foreman.core.project.config import Project
 from foreman.loop import queue
 from foreman.providers import registry
@@ -19,6 +22,15 @@ from foreman.providers import registry
 def env() -> Env:
     """A temporary project (helpers.Env) with the defaults."""
     return Env()
+
+
+@pytest.fixture(autouse=True)
+def fake_gh(monkeypatch: pytest.MonkeyPatch) -> FakeGh:
+    """The test's one GitHub (fakegh.FakeGh): it answers every `proc.run` of `gh`, and each Env's Board is on it."""
+    fake = FakeGh()
+    monkeypatch.setattr(proc, "run", fake)
+    helpers.use_gh(fake)
+    return fake
 
 
 @pytest.fixture

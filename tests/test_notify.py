@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from fakerepo import FakeRepo
-from helpers import Env
+from helpers import Env, passed
 from test_watch import in_review, task
 
 from foreman import util
@@ -50,6 +50,7 @@ def settle() -> None:
 def first_run(e: Env, command: str | None = None) -> Project:
     """A project with the command, and the baseline run on an empty backlog."""
     p = notifying(e, command or str(recorder(e)))
+    passed(e)
     notify.run(p)
     return p
 

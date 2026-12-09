@@ -5,8 +5,8 @@ import os
 from unittest import mock
 
 import pytest
+from ghpath import GH
 from helpers import Env, fm, git
-from test_github import GH
 
 from foreman.core.project.config import Project
 from foreman.core.tasks import backlog, subtasks

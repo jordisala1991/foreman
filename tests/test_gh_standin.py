@@ -7,11 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-from fakegh import FakeGh, board_env
-from helpers import PLUGIN, ROOT, fm
-
-from foreman import proc
+from fakegh import FakeGh
+from helpers import PLUGIN, ROOT, Env
 
 SCRIPT = ROOT / "tests/ghstandin.py"
 
@@ -35,13 +32,10 @@ def test_dump_then_load_gives_the_same_state():
     assert h.workflows == g.workflows
 
 
-def test_add_then_list_in_two_processes_keep_the_task(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    e = board_env()
-    fake = FakeGh()
-    monkeypatch.setattr(proc, "run", fake)
-    fm(e.home, "backlog", "setup")
+def test_add_then_list_in_two_processes_keep_the_task(tmp_path: Path, fake_gh: FakeGh):
+    e = Env()  # its Board set up on the test's FakeGh
     state = tmp_path / "st.json"
-    state.write_text(json.dumps(fake.dump()))
+    state.write_text(json.dumps(fake_gh.dump()))
     gh = tmp_path / "bin/gh"
     gh.parent.mkdir()
     gh.write_text(f'#!/bin/sh\nexec {sys.executable} {SCRIPT} {state} "$@"\n')

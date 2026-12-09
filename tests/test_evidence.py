@@ -9,8 +9,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from ghpath import GH
 from helpers import Env, git
-from test_github import GH
 
 from foreman.core.oversight import guard
 from foreman.core.review import evidence

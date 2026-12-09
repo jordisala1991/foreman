@@ -8,7 +8,9 @@ import threading
 from pathlib import Path
 from typing import Any
 
+import fakegh
 import pytest
+from fakegh import FakeGh
 from fakerepo import FakeRepo
 from helpers import git, template_repo
 from test_worktree_repos import Setup
@@ -122,7 +124,8 @@ def test_github_pushes_to_the_repos_remote():
     assert "refs/heads/foreman/ty-1" in git(app, "ls-remote", "up")
 
 
-def test_github_evidence_and_catch_up_use_the_repos_remote(monkeypatch: pytest.MonkeyPatch):
+def test_github_evidence_and_catch_up_use_the_repos_remote(monkeypatch: pytest.MonkeyPatch, fake_gh: FakeGh):
+    fake_gh.rest = fakegh.REAL_RUN  # the gh on PATH below answers
     app, gh = github_app()
     bin_ = app.parent / "bin"
     bin_.mkdir()

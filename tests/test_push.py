@@ -5,8 +5,8 @@ import subprocess
 from typing import Any
 
 import pytest
+from ghpath import GH
 from helpers import Env, git
-from test_github import GH
 
 from foreman import providers
 from foreman.loop import tick

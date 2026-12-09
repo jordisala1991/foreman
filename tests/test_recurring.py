@@ -6,7 +6,7 @@ from typing import Any, Unpack
 from unittest import mock
 
 import pytest
-from helpers import Env, fm
+from helpers import Env, fm, passed
 
 from foreman import util
 from foreman.core.project.config import Project, ProjectError
@@ -49,7 +49,9 @@ class TestRecurring:
             registry.backlog(self.p).set_status(tid, status)
 
     def mine(self) -> list[dict[str, Any]]:
-        return [i for i in backlog.tasks(registry.backlog(self.p).load()) if i.get("source") == "recurring:cleanup"]
+        """The entry's tasks in the order filed (the Board lists the open ones first)."""
+        filed = [i for i in backlog.tasks(registry.backlog(self.p).load()) if i.get("source") == "recurring:cleanup"]
+        return sorted(filed, key=lambda i: int(i["id"].removeprefix("TY-")))
 
     def refused(self, text: str, *needles: str) -> None:
         with pytest.raises(ProjectError) as cm:
@@ -283,6 +285,7 @@ class TestRecurring:
         assert schedule.run(self.p, T0) == []
         assert not (self.p.state / "recurring.json").exists()
         assert "recurring" not in fm(self.e.home, "health")
+        passed(self.e)
         assert "recurring" not in views.system(self.p)
 
     def test_tick_files_a_due_entry(self) -> None:

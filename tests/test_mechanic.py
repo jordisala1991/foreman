@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 from unittest import mock
 
 import pytest
@@ -53,35 +54,6 @@ class TestMechanic:
         self.tick()
         argv = self.e.calls()[0]["argv"]
         assert argv[argv.index("-n") + 1] == "TY-1 mechanic · t"
-
-    def test_non_health_triage_gets_none(self):
-        e = Env()
-        registry.backlog(e.p).add("t", status="triage")
-        tick.tick(e.p)
-        assert e.calls() == []
-
-    def test_a_flaky_check_on_main_gets_no_mechanic(self):
-        flag = self.e.tmp / "flag"
-        e = Env(test=f"test -e {flag} || {{ touch {flag}; false; }}")
-        tick.tick(e.p)
-        tick.tick(e.p)
-        (t,) = [i for i in registry.backlog(e.p).load()["tasks"] if i["status"] == "triage"]
-        assert t["title"].startswith("Flaky check on main")
-        assert e.calls() == []
-
-    def test_within_slots(self):
-        e = Env(slots=1)
-        a = registry.backlog(e.p).add("a", status="triage", source="health:a")
-        registry.backlog(e.p).add("b", status="triage", source="health:b")
-        tick.tick(e.p)
-        assert len(e.calls()) == 1
-        os.environ["FOREMAN_TASK"] = a
-        f = e.tmp / "d.md"
-        f.write_text(FULL)
-        fm(e.home, "diagnose", "--file", str(f))
-        tick.tick(e.p)
-        assert len(e.calls()) == 2
-        assert "ty-2-mechanic" in str(e.calls()[1])
 
     def test_diagnosis_shows_and_mechanic_stops(self):
         self.tick()
@@ -168,3 +140,38 @@ class TestMechanic:
         self.tick()
         self.tick()
         assert self.e.stops() == []
+
+
+# A second project in a test of TestMechanic would read the class's health task too: both are on the test's one Board.
+
+
+def test_non_health_triage_gets_none():
+    e = Env()
+    registry.backlog(e.p).add("t", status="triage")
+    tick.tick(e.p)
+    assert e.calls() == []
+
+
+def test_a_flaky_check_on_main_gets_no_mechanic(tmp_path: Path):
+    flag = tmp_path / "flag"
+    e = Env(test=f"test -e {flag} || {{ touch {flag}; false; }}")
+    tick.tick(e.p)
+    tick.tick(e.p)
+    (t,) = [i for i in registry.backlog(e.p).load()["tasks"] if i["status"] == "triage"]
+    assert t["title"].startswith("Flaky check on main")
+    assert e.calls() == []
+
+
+def test_within_slots(monkeypatch: pytest.MonkeyPatch):
+    e = Env(slots=1)
+    a = registry.backlog(e.p).add("a", status="triage", source="health:a")
+    registry.backlog(e.p).add("b", status="triage", source="health:b")
+    tick.tick(e.p)
+    assert len(e.calls()) == 1
+    monkeypatch.setenv("FOREMAN_TASK", a)
+    f = e.tmp / "d.md"
+    f.write_text(FULL)
+    fm(e.home, "diagnose", "--file", str(f))
+    tick.tick(e.p)
+    assert len(e.calls()) == 2
+    assert "ty-2-mechanic" in str(e.calls()[1])

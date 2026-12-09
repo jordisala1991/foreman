@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 from fakerepo import FakeRepo
-from helpers import Env, fm
+from helpers import Env, fm, passed
 
 from foreman import util
 from foreman.core.tasks import backlog
@@ -31,8 +31,10 @@ def listing(e: Env, *rows: dict[str, Any]) -> None:
 
 
 def task(e: Env, **f: object) -> str:
+    """A task filed with these fields, and the loop's pass that puts it in the snapshot watch reads."""
     tid = registry.backlog(e.p).add("a task", status="ready", criteria="c")
     registry.backlog(e.p).update(tid, **f)
+    passed(e)
     return tid
 
 
@@ -141,7 +143,7 @@ def test_a_blocked_task_is_a_need_with_its_reason(fake_git: FakeRepo, reason: st
 
 def test_main_tests_failing_is_a_need(fake_git: FakeRepo):
     e = Env(repo=fake_git)
-    (e.p.state).mkdir(parents=True, exist_ok=True)
+    passed(e)
     util.write_json(e.p.state / "ci.json", {"result": "fail", "since": "t1"})
     assert list(watch.needs(e.p)) == ["ci:t1"]
     util.write_json(e.p.state / "ci.json", {"result": "pass", "since": "t1"})
@@ -275,14 +277,13 @@ def test_cli_watch_once_exits_after_its_first_line(fake_git: FakeRepo, monkeypat
 def test_a_poll_that_cannot_read_the_backlog_does_not_end_watch(fake_git: FakeRepo, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
     e = Env(repo=fake_git)
     tid = task(e)
-    good = (e.home / "backlog.json").read_text()
     listing(e)
 
     def corrupt() -> None:
-        (e.home / "backlog.json").write_text('{"schema_version": 1}')
+        util.write_json(e.p.state / "backlog-cards.json", {})  # the snapshot watch reads
 
     def restore() -> None:
-        (e.home / "backlog.json").write_text(good)
+        passed(e)
         registry.backlog(e.p).update(tid, blocked="x")
 
     drive(e, monkeypatch, corrupt, restore)
