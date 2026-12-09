@@ -6,7 +6,7 @@ from unittest import mock
 
 import pytest
 from fakerepo import FakeRepo
-from helpers import Env
+from helpers import Env, passed
 
 from foreman.core.tasks import backlog
 from foreman.providers import registry
@@ -61,6 +61,7 @@ def test_a_flaky_result_is_not_a_need_of_the_owner(fake_git: FakeRepo, tmp_path:
     e = setup(fake_git, flaky_cmd(tmp_path / "flag"))
     main_tests.main_tests(e.p)
     assert ci(e)["result"] == "flaky"
+    passed(e)
     assert watch.needs(e.p) == {}
 
 

@@ -1,8 +1,8 @@
 """A stand-in for `proc.run` that answers `gh` as GitHub does for the backlog on GitHub (providers/github/api, board, issues,
 writes): a Board (fields, Status options, workflows), the repo's labels, its issues and pull requests, each write changing
 them, counters of requests, reads and mutations, field writes it drops, the closes it saw, and a switchable rate limit.
-Other programs pass through to the real `proc.run`. Install it with `monkeypatch.setattr(proc, "run", fake)`; `board_env()`
-is a project whose foreman.toml has `[backlog]`."""
+Other programs pass through to the real `proc.run`; a `gh` call it does not model goes to `rest` when a test sets it, else fails
+the test. The autouse fixture `fake_gh` (conftest.py) installs one per test."""
 
 import json
 import re
@@ -12,30 +12,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from helpers import Env
-
 from foreman import proc
-from foreman.core.project.config import Project
 from foreman.core.tasks import board
-from foreman.providers import registry
 
 REAL_RUN = proc.run
 FIELD_KIND = {f.name: f.kind for f in board.FIELDS}
-
-
-def board_env() -> Env:
-    """A project (helpers.Env, prefix TY) whose backlog is repo o/r on Board 1 of o."""
-    e = Env()
-    with (e.home / "foreman.toml").open("a") as f:
-        f.write('[backlog]\nkind = "github"\nrepo = "o/r"\nproject = 1\n')
-    e.p = Project.load(e.home)
-    return e
-
-
-def passed(e: Env) -> None:
-    """The loop's pass: one read of the Board, which saves the snapshot the panel and `watch` show."""
-    with registry.tick_scope(e.p):
-        registry.backlog(e.p).load()
 
 
 @dataclass
@@ -83,6 +64,14 @@ class FakeGh:
         self.hook: Callable[[str], None] = lambda op: None  # called with each request's name before it runs
         self.calls: list[list[str]] = []  # every gh argv
         self.query = ""  # the request being answered
+        self.rest: Callable[..., proc.Result] | None = None  # the answer to a gh call this fake does not model; None: the test fails
+        self.resources: dict[str, tuple[int, int]] = {"core": (5000, self.reset + 1800), "graphql": (0, self.reset)}  # rate_limit: (remaining, reset)
+        self.rate_limit_calls = 0
+
+    def settle(self) -> None:
+        """Zero the counters: a test counts what it does, not its setup."""
+        self.calls, self.closes = [], []
+        self.reads = self.mutations = self.graphql = self.rate_limit_calls = 0
 
     @staticmethod
     def _opts(names: Sequence[str]) -> list[dict[str, str]]:
@@ -99,11 +88,15 @@ class FakeGh:
         if args[:1] != ["gh"]:
             return REAL_RUN(args, cwd=cwd, timeout=timeout, env=env, input=input)
         a = list(args[1:])
+        if not self.models(a, input):
+            assert self.rest is not None, a
+            return self.rest(args, cwd=cwd, timeout=timeout, env=env, input=input)
         self.calls.append(a)
         if a[:2] == ["api", "graphql"]:
             self.graphql += 1
         if a[:2] == ["api", "rate_limit"]:
-            resources = {"core": {"remaining": 5000, "reset": self.reset + 1800}, "graphql": {"remaining": 0, "reset": self.reset}}
+            self.rate_limit_calls += 1
+            resources = {k: {"remaining": n, "reset": at} for k, (n, at) in self.resources.items()}
             return proc.Result(0, json.dumps({"resources": resources}), "")
         if self.limited:
             body = {"errors": [{"type": "RATE_LIMITED", "message": "API rate limit already exceeded for user ID 1."}]}
@@ -111,7 +104,6 @@ class FakeGh:
         if a[:2] == ["label", "create"]:
             self.labels.add(a[2])
             return proc.Result(0, "", "")
-        assert a == ["api", "graphql", "--input", "-"], a
         req = json.loads(input or "{}")
         m = re.match(r"\s*(?:query|mutation) (\w+)", req["query"])
         assert m, req["query"]
@@ -119,6 +111,15 @@ class FakeGh:
         self.query = req["query"]
         out: dict[str, Any] = getattr(self, f"_{m[1]}")(req["variables"])
         return proc.Result(1 if "errors" in out else 0, json.dumps(out), "gh: errors\n" if "errors" in out else "")
+
+    def models(self, a: list[str], input: str | None) -> bool:
+        """`gh a` is a call this fake answers: rate_limit, label create, or a GraphQL request it has an operation for."""
+        if a[:2] in (["api", "rate_limit"], ["label", "create"]):
+            return True
+        if a != ["api", "graphql", "--input", "-"]:
+            return False
+        m = re.match(r"\s*(?:query|mutation) (\w+)", json.loads(input or "{}").get("query", ""))
+        return m is not None and hasattr(self, f"_{m[1]}")
 
     # --- the operations, by name ---
 

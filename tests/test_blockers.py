@@ -135,6 +135,8 @@ class TestBlockers:
             fm(self.e.home, "edit", y, "--blocked-by", self.X1)
             assert (self.e.task(y)["status"], self.e.task(y)["plan_file"]) == (status, "/x/p.md")
         for status in ("refining", "in progress", "in review", "done", "canceled", "duplicate"):
+            if status in ("canceled", "duplicate"):  # a closed task stays closed on the Board: each close is a task of its own
+                y = self.y()
             registry.backlog(self.e.p).set_status(y, status)
             before = self.e.task(y)
             with pytest.raises(SystemExit):

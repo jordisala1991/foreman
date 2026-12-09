@@ -8,6 +8,7 @@ import textwrap
 from dataclasses import replace
 from typing import Any
 
+import fakegh
 import pytest
 from helpers import Env, fm, git
 
@@ -157,6 +158,7 @@ class GH:
         git(e.repo, "push", "-q", "origin", "main")
         (e.bin / "gh").write_text(FAKE_GH)
         (e.bin / "gh").chmod(0o755)
+        e.gh.rest = fakegh.REAL_RUN  # the provider's gh calls go to the script above
         self.path = os.environ["PATH"]
         os.environ["PATH"] = f"{e.bin}:{self.path}"
         toml = e.home / "foreman.toml"

@@ -3,20 +3,21 @@
 import tomllib
 
 import pytest
-from helpers import Env
+from helpers import Env, set_backlog
 
 from foreman.core.project.backlog_table import Board, parse, table
 from foreman.core.project.config import Project, ProjectError
 
 
 def with_table(e: Env, table: str) -> Project:
-    with (e.home / "foreman.toml").open("a") as f:
-        f.write(f"[backlog]\n{table}\n")
-    return Project.load(e.home)
+    set_backlog(e, f"[backlog]\n{table}\n")
+    return e.p
 
 
 def test_no_table_no_board():
-    assert Env().p.board is None
+    e = Env()
+    set_backlog(e, None)
+    assert e.p.board is None
 
 
 def test_the_board():

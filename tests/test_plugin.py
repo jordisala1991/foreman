@@ -14,12 +14,11 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
-from helpers import PLUGIN, ROOT, fm
+from helpers import BACKLOG_TABLE, PLUGIN, ROOT, fm
 
-from foreman import launcher, util
+from foreman import launcher
 from foreman.core.project import plugin, registry
 from foreman.core.project.config import Project
-from foreman.core.tasks import backlog
 from foreman.providers.runner import settings
 from foreman.ui.cli import main, parser
 from foreman.ui.cli import plugin as cli_plugin
@@ -44,10 +43,10 @@ class TestPluginTest:
         self.home.mkdir(parents=True, exist_ok=True)
         (self.repo / "src").mkdir(parents=True, exist_ok=True)
         (self.home / "foreman.toml").write_text(
-            f'[project]\nname = "alpha"\nprefix = "AL"\nmain = "trunk"\numbrella = "{self.root / "umbrella"}"\n{project_lines}\n[agents]\nslots = 3\n{tail}',
+            f'[project]\nname = "alpha"\nprefix = "AL"\nmain = "trunk"\numbrella = "{self.root / "umbrella"}"\n{project_lines}\n[agents]\nslots = 3\n{tail}'
+            + BACKLOG_TABLE,
             encoding="utf-8",
         )
-        util.write_json(self.home / "backlog.json", backlog.empty())
         registry.register(self.home)
         return Project.load(self.home)
 

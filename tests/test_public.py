@@ -9,10 +9,9 @@ from pathlib import Path
 
 import pytest
 from fakegh import FakeGh
-from helpers import Env, fm, git
+from helpers import Env, fm, git, set_backlog
 from test_github import GH
 
-from foreman import proc
 from foreman.core.project.config import Project, ProjectError
 from foreman.core.review import describe
 from foreman.loop import tick
@@ -157,27 +156,19 @@ class TestGate:
 
 
 class TestBacklogSetup:
-    @pytest.fixture
-    def fake(self, monkeypatch: pytest.MonkeyPatch) -> FakeGh:
-        f = FakeGh()
-        monkeypatch.setattr(proc, "run", f)
-        return f
-
     def env(self, repo: str, on: bool) -> Env:
-        e = Env()
+        e = Env(setup=False)
         git(e.repo, "remote", "add", "origin", "https://github.com/o/r.git")
-        with (e.home / "foreman.toml").open("a") as f:
-            f.write(f'[backlog]\nkind = "github"\nrepo = "{repo}"\nproject = 1\n')
-        e.p = Project.load(e.home)
+        set_backlog(e, f'[backlog]\nkind = "github"\nrepo = "{repo}"\nproject = 1\n')
         if on:
             public(e)
         return e
 
-    def test_setup_refuses_the_same_public_repo(self, fake: FakeGh):
+    def test_setup_refuses_the_same_public_repo(self, fake_gh: FakeGh):
         with pytest.raises(SystemExit, match=r"public = true: the backlog in o/r's issues would be public"):
             fm(self.env("o/r", True).home, "backlog", "setup")
-        assert fake.calls == []
+        assert fake_gh.calls == []
 
-    def test_setup_goes_on_with_another_repo_or_public_off(self, fake: FakeGh):
+    def test_setup_goes_on_with_another_repo_or_public_off(self, fake_gh: FakeGh):
         assert "Status: options replaced" in fm(self.env("o/private", True).home, "backlog", "setup")
         assert "already set up" in fm(self.env("O/R", False).home, "backlog", "setup")  # the same fake Board, set up above

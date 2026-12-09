@@ -74,6 +74,8 @@ class TestEdit:
             ("canceled", "closed"),
             ("duplicate", "closed"),
         ):
+            if word == "closed":  # a closed task stays closed on the Board: each close is a task of its own
+                self.tid = registry.backlog(self.e.p).add("t", detail="d", goal="c", criteria="a\nb")
             self.status(status)
             before, events = self.e.task(self.tid), self.events()
             with pytest.raises(SystemExit) as r:
