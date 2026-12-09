@@ -1,4 +1,4 @@
-"""What gh says is turned into fm's own types at the border (see test_github for the fake gh)."""
+"""What gh says is turned into fm's own types at the border (see ghpath.py for the fake gh)."""
 
 import inspect
 import typing

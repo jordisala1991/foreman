@@ -58,7 +58,7 @@ class TestSandbox:
         self.unset("FOREMAN_REGISTRY")
         d = Path(tempfile.mkdtemp(prefix="fmtest-")).resolve()
         request.addfinalizer(functools.partial(shutil.rmtree, d, ignore_errors=True))
-        fm(d, "init", "--prefix", "ZZ", "--repo", "r")
+        fm(d, "init", "--prefix", "ZZ", "--repo", "r", "--backlog-repo", "o/r", "--board", "1")
         assert d in registry.registered()
         assert registry.registry_file().is_relative_to(SANDBOX)
 

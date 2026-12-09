@@ -5,7 +5,7 @@ import textwrap
 from typing import Any
 
 import pytest
-from helpers import Env, fm
+from helpers import BACKLOG_TABLE, Env, fm
 
 from foreman.core.project.config import Project
 from foreman.providers import registry
@@ -18,7 +18,8 @@ def use(env: Env, *keys: str) -> None:
     for k in keys:
         (env.tmp / k).mkdir(exist_ok=True)
         tables += f'[repos.{k}]\npath = "{env.tmp / k}"\n'
-    (env.home / "foreman.toml").write_text(f'[project]\nname = "toy"\nprefix = "TY"\nworktrees = "{env.tmp / "wt"}"\n' + textwrap.dedent(tables))
+    head = f'[project]\nname = "toy"\nprefix = "TY"\nworktrees = "{env.tmp / "wt"}"\n'
+    (env.home / "foreman.toml").write_text(head + textwrap.dedent(tables) + BACKLOG_TABLE)
     env.p = Project.load(env.home)
 
 

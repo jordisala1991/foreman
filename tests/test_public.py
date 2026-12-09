@@ -1,6 +1,6 @@
 """Public mode (`[project] public = true`, providers/github/public.py): what the loop sends to GitHub names no task and
 carries no factory text, a commit message naming a task or a local path goes back to the agent, and the backlog stays off
-the same public repo. On test_github's fake `gh` and bare origin; the project's prefix is TY."""
+the same public repo. On ghpath.py's fake `gh` and bare origin; the project's prefix is TY."""
 
 import json
 import re

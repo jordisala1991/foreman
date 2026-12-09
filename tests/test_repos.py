@@ -4,6 +4,7 @@ import tempfile
 from pathlib import Path
 
 import pytest
+from helpers import BACKLOG_TABLE
 
 from foreman.core.project import repos as rules
 from foreman.core.project.config import Project, ProjectError
@@ -21,7 +22,7 @@ class TestReposTest:
     def write(self, text: str, home: Path | None = None, project: str = "") -> Path:
         home = home or self.root / "home"
         home.mkdir(parents=True, exist_ok=True)
-        (home / "foreman.toml").write_text(f'[project]\nname = "shop"\nprefix = "SH"\n{project}\n{text}', encoding="utf-8")
+        (home / "foreman.toml").write_text(f'[project]\nname = "shop"\nprefix = "SH"\n{project}\n{text}\n{BACKLOG_TABLE}', encoding="utf-8")
         return home
 
     def load(self, text: str, home: Path | None = None, project: str = "") -> Project:

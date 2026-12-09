@@ -3,7 +3,7 @@ no workflows; a second run changes nothing."""
 
 import pytest
 from fakegh import FakeGh
-from helpers import Env, fm, set_backlog
+from helpers import Env, fm
 
 from foreman.core.tasks import board
 
@@ -47,14 +47,6 @@ def test_wrong_field_type_is_refused(fake_gh: FakeGh):
     with pytest.raises(SystemExit, match="foreman: field Model is TEXT, fm needs SINGLE_SELECT"):
         fm(e.home, "backlog", "setup")
     assert fake_gh.mutations == 0 and fake_gh.labels == set()
-
-
-def test_without_a_board_setup_says_so(fake_gh: FakeGh):
-    e = Env(setup=False)
-    set_backlog(e, None)
-    with pytest.raises(SystemExit, match=r"foreman: no \[backlog\] table in foreman.toml"):
-        fm(e.home, "backlog", "setup")
-    assert fake_gh.calls == []
 
 
 def test_a_board_without_status_is_refused(fake_gh: FakeGh):

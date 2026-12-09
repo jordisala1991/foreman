@@ -10,12 +10,12 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
-from helpers import Env, fm
+from helpers import BACKLOG_TABLE, Env, fm
 
 from foreman import launcher, util
 from foreman.core.oversight import costs, guard
 from foreman.core.project import registry
-from foreman.core.project.config import Project
+from foreman.core.project.config import Project, ProjectError
 from foreman.core.review import describe, evidence, inline
 from foreman.core.tasks import backlog
 from foreman.providers import registry as provider_registry
@@ -60,9 +60,9 @@ class TestOldNames:
 
     def test_old_config_section_is_not_read(self):
         toml = self.e.home / "foreman.toml"
-        toml.write_text(f'[{OLD_SECTION}]\nautonomy = "medium"\n')
+        toml.write_text(f'[{OLD_SECTION}]\nautonomy = "medium"\n{BACKLOG_TABLE}')
         assert Project.load(self.e.home).get("merge", "autonomy") == "manual"
-        toml.write_text('[merge]\nautonomy = "low"\n')
+        toml.write_text(f'[merge]\nautonomy = "low"\n{BACKLOG_TABLE}')
         assert Project.load(self.e.home).get("merge", "autonomy") == "low"
 
     def test_old_stored_key_is_not_read(self):
@@ -117,9 +117,10 @@ class TestOldInstallNames:
     def test_old_project_file_is_not_read(self):
         h = self.e.tmp / "old-home"
         h.mkdir()
-        (h / OLD_FILE).write_text('[merge]\nautonomy = "low"\n')
-        assert Project.load(h).get("merge", "autonomy") == "manual"
-        (h / "foreman.toml").write_text('[merge]\nautonomy = "low"\n')
+        (h / OLD_FILE).write_text(f'[merge]\nautonomy = "low"\n{BACKLOG_TABLE}')
+        with pytest.raises(ProjectError, match=r"\[backlog\]"):
+            Project.load(h)
+        (h / "foreman.toml").write_text(f'[merge]\nautonomy = "low"\n{BACKLOG_TABLE}')
         assert Project.load(h).get("merge", "autonomy") == "low"
 
     def test_old_project_file_does_not_make_a_home_here(self):
@@ -130,7 +131,7 @@ class TestOldInstallNames:
         with pytest.raises(SystemExit) as r:
             common.here()
         assert "no project here" in str(r.value.code)
-        (h / "foreman.toml").write_text("[project]\n")
+        (h / "foreman.toml").write_text(f"[project]\n{BACKLOG_TABLE}")
         assert common.here().home == h.resolve()
 
     def test_old_registry_and_token_are_not_read(self):

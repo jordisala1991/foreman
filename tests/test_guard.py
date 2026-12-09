@@ -7,7 +7,7 @@ from typing import Any
 from unittest import mock
 
 import pytest
-from helpers import Env
+from helpers import BACKLOG_TABLE, Env
 
 from foreman.core.oversight import guard
 from foreman.core.project.config import Project
@@ -241,7 +241,7 @@ class TestHook:
         (t / "api").mkdir()
         (self.e.home / "foreman.toml").write_text(
             f'[project]\nname = "toy"\nprefix = "TY"\nworktrees = "{t / "wt"}"\n'
-            f'[repos.app]\npath = "{t / "app"}"\n[repos.api]\npath = "{t / "api"}"\nmain = "develop"\n'
+            f'[repos.app]\npath = "{t / "app"}"\n[repos.api]\npath = "{t / "api"}"\nmain = "develop"\n' + BACKLOG_TABLE
         )
         registry.backlog(self.e.p).update(self.tid, repo="app")
         for branch in ("main", "develop"):

@@ -1,6 +1,7 @@
-"""The `[backlog]` table of foreman.toml (core/project/backlog_table.py): a project without it keeps its local file."""
+"""The `[backlog]` table of foreman.toml (core/project/backlog_table.py): a home without it is a ProjectError."""
 
 import tomllib
+from pathlib import Path
 
 import pytest
 from helpers import Env, set_backlog
@@ -14,10 +15,11 @@ def with_table(e: Env, table: str) -> Project:
     return e.p
 
 
-def test_no_table_no_board():
-    e = Env()
-    set_backlog(e, None)
-    assert e.p.board is None
+def test_no_table_is_a_project_error(tmp_path: Path):
+    with pytest.raises(ProjectError, match=r"\[backlog\]"):
+        set_backlog(Env(), "")
+    with pytest.raises(ProjectError, match=r"\[backlog\]"):
+        Project.load(tmp_path)
 
 
 def test_the_board():

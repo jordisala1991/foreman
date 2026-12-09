@@ -23,7 +23,7 @@ from fakerepo import FakeRepo
 
 from foreman import util
 from foreman.core.project.config import Project
-from foreman.core.tasks import backlog
+from foreman.core.tasks import backlog, changes
 from foreman.providers import registry
 from foreman.providers.claude import sessions
 from foreman.providers.repo import FileDiff
@@ -134,12 +134,18 @@ def use_gh(fake: FakeGh) -> None:
     GH[:] = [fake]
 
 
-def set_backlog(e: "Env", table: str | None) -> None:
-    """Replace the trailing `[backlog]` table of `e`'s foreman.toml with `table` (None: no table, the local file), and reload `e.p`."""
+def set_backlog(e: "Env", table: str) -> None:
+    """Replace the trailing `[backlog]` table of `e`'s foreman.toml with `table` ("" leaves none: `Project.load` refuses it), and reload `e.p`."""
     f = e.home / "foreman.toml"
     toml = f.read_text()
-    f.write_text(toml[: toml.rindex("[backlog]")] + (table or ""))
+    f.write_text(toml[: toml.rindex("[backlog]")] + table)
     e.p = Project.load(e.home)
+
+
+def frozen(e: "Env", *tasks: dict[str, Any]) -> None:
+    """The frozen `<home>/backlog.json` a cutover left: `tasks` (each with its id, title and status) filed with criteria."""
+    rows = [{**changes.filed(t["title"], "backlog", {"criteria": "c"}), "created": util.now(), **t} for t in tasks]
+    util.write_json(e.home / "backlog.json", {"tasks": rows})
 
 
 def passed(e: "Env") -> None:

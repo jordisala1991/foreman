@@ -1,6 +1,5 @@
-"""The backlog port: every read and write of the backlog (tasks and the owner's questions). The adapters are
-`backlogfile.BacklogFile` (the local file) and `github.backlog.GitHubBacklog` (a repo's issues on a Board, `[backlog]`), handed
-out by `registry.backlog(p)`. Tasks cross it as dicts (`Task`)."""
+"""The backlog port: every read and write of the backlog (tasks and the owner's questions). The adapter is
+`github.backlog.GitHubBacklog` (a repo's issues on a Board, `[backlog]`), handed out by `registry.backlog(p)`. Tasks cross it as dicts (`Task`)."""
 
 from contextlib import AbstractContextManager
 from typing import Any, Protocol, Unpack
@@ -24,10 +23,6 @@ class Backlog(Protocol):
 
     def edit(self) -> AbstractContextManager[Data]:
         """The backlog to change under its lock; saved when the block ends, nothing saved if it raises."""
-        ...
-
-    def create(self) -> None:
-        """Writes the empty backlog, unless one exists."""
         ...
 
     def local(self, tid: str) -> Local | None:

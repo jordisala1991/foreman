@@ -1,4 +1,4 @@
-"""Only the backlog port's local adapter (foreman/providers/backlogfile.py) names the backlog's file: every other module
+"""Only the GitHub adapter's files (foreman/providers/github/files.py) name the frozen backlog file: every other module
 reads and writes the backlog through the port (`registry.backlog(p)`). A docstring may mention the file."""
 
 import ast
@@ -27,7 +27,7 @@ def names_the_file(source: str) -> bool:
 def test_only_the_adapter_names_the_file():
     root = PLUGIN / "foreman"
     found = {f.relative_to(root).as_posix() for f in root.rglob("*.py") if names_the_file(f.read_text())}
-    assert found == {"providers/backlogfile.py"}
+    assert found == {"providers/github/files.py"}
 
 
 def test_a_docstring_is_not_naming_the_file():

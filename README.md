@@ -2,7 +2,7 @@
 
 One responsible agent per task, a loop without a model, a short guard, and a system that watches itself.
 
-- **Backlog**: tasks are *to plan* or *ready* (`backlog.json`, today's schema 5 plus the new states).
+- **Backlog**: tasks are *to plan* or *ready* (the project's GitHub issues on a Board).
 - **Loop** (`foreman loop`, a plain process launchd can keep alive): for a task to plan it launches a planning agent; for
   a ready one, its responsible agent. Each is a Claude Code session of its own (`claude --bg -n NAME`), so the owner
   can open it and talk to it.
@@ -18,7 +18,7 @@ One responsible agent per task, a loop without a model, a short guard, and a sys
 Python 3.12+ standard library only; the panel is React + Vite, built into `plugins/foreman/panel/dist`.
 
 ```sh
-plugins/foreman/bin/foreman --home ~/my-project-home init --repo ~/src/my-repo --prefix MY
+plugins/foreman/bin/foreman --home ~/my-project-home init --repo ~/src/my-repo --prefix MY --backlog-repo me/my-backlog --board 1
 plugins/foreman/bin/foreman loop            # or: plugins/foreman/bin/foreman launchd --dir ~/Library/LaunchAgents  (two jobs, loop and panel: start at login, restart if they die; from the installed plugin they follow `claude plugin update foreman@foreman`, from a checkout they run that checkout)
 plugins/foreman/bin/foreman panel --port 7788
 make check            # (needs uv) everything CI runs, in order: lint, format, types, arch (tach), suppressions, size, test (make fix: the mechanical fixes)

@@ -5,17 +5,18 @@ its file."""
 import json
 import time
 from datetime import date, timedelta
+from pathlib import Path
 
 import pytest
 from fakegh import FakeGh
-from helpers import Env, fm, passed, set_backlog
+from helpers import Env, fm, frozen, passed
 
 from foreman import util
 from foreman.core.project.backlog_table import Board
 from foreman.core.tasks.backlog import BacklogError
 from foreman.providers import registry
-from foreman.providers.backlogfile import BacklogFile
 from foreman.providers.github.api import Api
+from foreman.providers.github.files import Files
 from foreman.providers.github.issues import read_open
 from foreman.providers.github.types import RateLimited
 from foreman.steps import metrics
@@ -58,9 +59,7 @@ def test_ids(fake_gh: FakeGh):
     fake_gh.prs |= {100, 302}
     fake_gh.add(305, title="closed by hand", state="CLOSED", reason="COMPLETED", closed="2026-11-20T10:00:00Z")
     fake_gh.add(306, title="no card", carded=False)
-    old = BacklogFile(e.p)
-    old.add("an old closed one", criteria="c")
-    old.update("TY-1", id="TY-100", status="done", closed="2026-01-01")
+    frozen(e, {"id": "TY-100", "title": "an old closed one", "status": "done", "closed": "2026-01-01"})
     assert [ln.split()[0] for ln in fm(e.home, "list").splitlines()] == ["TY-140", "TY-301"]
     assert json.loads(fm(e.home, "show", "TY-140"))["title"] == "migrated"
     passed(e)
@@ -81,10 +80,11 @@ def test_ids(fake_gh: FakeGh):
 def test_closed_tasks_from_the_old_file_and_closed_json(fake_gh: FakeGh):
     e = Env()
     fake_gh.add(301, title="open", fields={"Status": "Backlog"})
-    old = BacklogFile(e.p)
-    for title in ("done today", "done long ago"):
-        old.set_status(old.add(title, criteria="c"), "done")
-    old.update("TY-2", closed=(date.today() - timedelta(days=30)).isoformat())
+    frozen(
+        e,
+        {"id": "TY-1", "title": "done today", "status": "done", "closed": date.today().isoformat()},
+        {"id": "TY-2", "title": "done long ago", "status": "done", "closed": (date.today() - timedelta(days=30)).isoformat()},
+    )
     task = {
         "id": "TY-290",
         "title": "closed by fm",
@@ -180,14 +180,6 @@ def test_rate_limit_stops_calls_until_the_reset(fake_gh: FakeGh):
     assert [t["id"] for t in b.load()["tasks"]] == ["TY-301"]
 
 
-def test_without_backlog_the_file(fake_gh: FakeGh):
-    e = Env()
-    set_backlog(e, None)
-    tid = registry.backlog(e.p).add("t", criteria="c")
-    assert registry.backlog(e.p).find(tid)["title"] == "t"
-    assert fake_gh.graphql == 0
-
-
 def test_no_closed_at_no_closed_date(fake_gh: FakeGh):
     e = Env()
     fake_gh.add(5, title="dragged to Done", fields={"Status": "Done"})
@@ -201,9 +193,7 @@ def test_no_closed_at_no_closed_date(fake_gh: FakeGh):
 def test_load_and_find_agree_on_an_old_closed_id(fake_gh: FakeGh):
     e = Env()
     fake_gh.add(100, title="new open", fields={"Status": "Backlog"})
-    old = BacklogFile(e.p)
-    old.add("old closed", criteria="c")
-    old.update("TY-1", id="TY-100", status="done", closed=date.today().isoformat())
+    frozen(e, {"id": "TY-100", "title": "old closed", "status": "done", "closed": date.today().isoformat()})
     assert [(t["id"], t["title"]) for t in registry.backlog(e.p).load()["tasks"]] == [("TY-100", "old closed")]
     assert registry.backlog(e.p).find("TY-100")["title"] == "old closed"
 
@@ -214,3 +204,20 @@ def test_a_malformed_closed_json_is_refused(fake_gh: FakeGh, raw: object):
     util.write_json(e.p.state / "closed.json", raw)
     with pytest.raises(BacklogError, match="closed.json"):
         registry.backlog(e.p).load()
+
+
+def test_the_frozen_file_is_read_whole(tmp_path: Path):
+    files = Files(tmp_path / "state", tmp_path)
+    assert files.frozen() == []
+    util.write_json(tmp_path / "backlog.json", {"schema_version": 5})
+    assert files.frozen() == []
+    rows = [{"id": "TY-1", "status": "done"}, {"id": "TY-2", "status": "backlog"}]
+    util.write_json(tmp_path / "backlog.json", {"tasks": rows})
+    assert files.frozen() == rows
+
+
+@pytest.mark.parametrize("raw", [{"tasks": [{"id": "TY-1"}]}, {"tasks": [{"status": "done"}]}, {"tasks": "junk"}, [1]])
+def test_a_malformed_frozen_file_is_refused(tmp_path: Path, raw: object):
+    util.write_json(tmp_path / "backlog.json", raw)
+    with pytest.raises(BacklogError, match="backlog.json"):
+        Files(tmp_path / "state", tmp_path).frozen()

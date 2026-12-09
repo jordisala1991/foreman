@@ -2,7 +2,8 @@
 `<home>/state/`: `runs.json` (each task's local keys), `questions.json` (the owner's questions and the agents' messages),
 `closed.json` (the tasks fm closed, as read back), `backlog-snapshot.json` (each open task's status after the last pass or
 write) and `backlog-cards.json` (the Board's side of each open task after the last pass or write: what the panel and watch
-show). Read and written under the backlog lock by `GitHubBacklog`."""
+show). Read and written under the backlog lock by `GitHubBacklog`. The one module that names `<home>/backlog.json`: the
+file a cutover to GitHub left, only read."""
 
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -19,8 +20,9 @@ class Cards(NamedTuple):
 
 
 class Files:
-    def __init__(self, state: Path) -> None:
+    def __init__(self, state: Path, home: Path) -> None:
         self.state = state
+        self.home = home
 
     def _object(self, name: str, default: object) -> dict[str, Any] | None:
         f = self.state / name
@@ -50,12 +52,15 @@ class Files:
     def closed(self) -> list[Task]:
         """The tasks fm closed on GitHub, as it kept them: a list of tasks, each with its id and status."""
         f = self.state / "closed.json"
-        raw: object = util.read_json(f, [])
-        rows = util.json_list(raw)
-        tasks = [o for t in rows if (o := util.json_object(t)) is not None]
-        if rows is not raw or len(tasks) != len(rows) or not all(isinstance(t.get("id"), str) and t.get("status") in CLOSED for t in tasks):
-            raise BacklogError(f"{f}: expected a list of closed tasks, each with its id and status")
-        return tasks
+        return _tasks(f, util.read_json(f, []), "a list of closed tasks, each with its id and status", CLOSED)
+
+    def frozen(self) -> list[Task]:
+        """The tasks of the frozen `<home>/backlog.json` (any status); none when there is no file or it has no tasks."""
+        f = self.home / "backlog.json"
+        o = util.json_object(util.read_json(f, {}))
+        if o is None:
+            raise BacklogError(f"{f}: expected an object with tasks")
+        return _tasks(f, o.get("tasks", []), "tasks, each with its id and status")
 
     def keep(self, task: Task) -> None:
         """Keeps a task fm closed, in place of one with its id."""
@@ -85,3 +90,16 @@ class Files:
 
     def save_cards(self, cards: Cards) -> None:
         util.write_json(self.state / "backlog-cards.json", {"tasks": cards.tasks, "stubs": cards.stubs})
+
+
+def _tasks(f: Path, raw: object, expected: str, statuses: tuple[str, ...] | None = None) -> list[Task]:
+    """The rows of `raw`, a list of tasks each with its id and status (one of `statuses`, when given); else BacklogError."""
+    rows = util.json_list(raw)
+    tasks = [o for t in rows if (o := util.json_object(t)) is not None]
+    if rows is not raw or len(tasks) != len(rows) or not all(isinstance(t.get("id"), str) and _status(t, statuses) for t in tasks):
+        raise BacklogError(f"{f}: expected {expected}")
+    return tasks
+
+
+def _status(t: Task, statuses: tuple[str, ...] | None) -> bool:
+    return isinstance(t.get("status"), str) if statuses is None else t.get("status") in statuses

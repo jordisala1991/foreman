@@ -36,6 +36,8 @@ def _filing(c: Command) -> None:
     s = c("init", "make a project home and register it")
     s.add_argument("--repo", required=True)
     s.add_argument("--prefix", default="FM")
+    s.add_argument("--backlog-repo", metavar="OWNER/NAME", help="the repo whose issues are the tasks (needed when init makes foreman.toml)")
+    s.add_argument("--board", metavar="N", help="the number of its Board (needed when init makes foreman.toml)")
     s = c("add", "file a task (in triage until let in; --ready lets it in if it has --criteria)")
     s.add_argument("title")
     s.add_argument("--detail")

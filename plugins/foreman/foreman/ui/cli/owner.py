@@ -26,7 +26,7 @@ from .common import home, repo_key
 
 def cmd_init(a: argparse.Namespace) -> None:
     h = Path(a.home or ".").resolve()
-    for line in init.init(h, a.prefix, a.repo):
+    for line in init.init(h, a.prefix, a.repo, a.backlog_repo, a.board):
         print(line)
     register(h)
     print(f"project {Project.load(h).name} at {h} (registered)")

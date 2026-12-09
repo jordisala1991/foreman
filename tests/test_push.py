@@ -1,5 +1,5 @@
 """The loop pushes the task branches (provider.push) and retries transient provider failures (loop.guarded). Fake `gh`
-and a bare origin come from test_github."""
+and a bare origin come from ghpath.py."""
 
 import subprocess
 from typing import Any

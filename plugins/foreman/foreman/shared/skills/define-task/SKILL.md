@@ -85,6 +85,6 @@ triage. Then stop.
 
 ## Never
 
-- Write code, plans or anything in {repos}, or edit `backlog.json` by hand.
+- Write code, plans or anything in {repos}, or edit the backlog by hand.
 - Leave a decision open for the agent, or write criteria about how instead of what.
 - Let a task in without telling the owner it will launch.
