@@ -12,7 +12,7 @@
   "state_paused_tip": "The loop launches no new agent; the running ones go on.",
   "state_silent_tip": "No recent tick of the loop: start it with `foreman loop` or its launchd job.",
   "none_title": "No project yet",
-  "none_how": "Make one and register it:",
+  "none_how": "Make one on a GitHub Board, register it, then make the Board fm's:",
   "load_failed": "Could not load.",
   "screen_failed": "This screen failed.",
   "retry": "Retry",

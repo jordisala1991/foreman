@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 import pytest
-from helpers import BACKLOG_TABLE, fm
+from helpers import BACKLOG_TABLE, ROOT, fm
 
 from foreman.core.project import plugin, registry
 from foreman.core.project.backlog_table import Board
@@ -141,3 +141,18 @@ class TestHomeSetup:
                 assert word not in text, f"{f.name}: {word}"
             assert set(re.findall(r"(?<!\$)\{(\w+)\}", text)) <= set(plugin.PLACEHOLDERS), f.name
             assert not re.search(r"(?<!\$)\{(?!(?:" + "|".join(plugin.PLACEHOLDERS) + r")\})[^}]*\}", text), f.name
+
+
+def test_the_panels_empty_state_commands_are_ones_init_accepts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FOREMAN_REGISTRY", str(tmp_path / "projects.json"))
+    js = (ROOT / "plugins/foreman/panel/dist/app.js").read_text()  # what the panel serves
+    init = re.search(r"foreman init ([^`'\"\\\n]+)", js)
+    setup = re.search(r"foreman backlog [^`'\"\\\n]+", js)
+    assert init and setup, "the panel's empty state must print the init line and the backlog setup line"
+    words = init.group(1).split()
+    values = {"--repo": "r", "--prefix": "ZZ", "--backlog-repo": "o/r", "--board": "3"}
+    args = [x for flag in words[::2] for x in (flag, values[flag])]  # each flag the panel prints, with a real value
+    h = tmp_path / "new"
+    out = fm(h, "init", *args)
+    assert Project.load(h).board == Board("o/r", "o", 3)
+    assert f"Make the Board fm's: {setup.group(0)}\n" in out
