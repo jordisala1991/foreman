@@ -579,7 +579,7 @@ This section is the definition: where every key of a task goes, the statuses, th
 questions live, and the subtasks that build it. D2 (the port), D3 (`[backlog]`, `foreman backlog setup` and the reads, in
 `providers/github/`: api, board, issues, backlog) and D4 (the writes: one diff-based `edit()` read back, in apply, writes and files;
 the pure parts in `core/tasks/`: changes, drags) are built; D6's `foreman backlog cutover` moved each project's open tasks to its Board and is gone (FN-593, after the last project,
-ingot, was on its Board); for a project still on its local file (the sandbox, the tests) the lines about `backlog.json` elsewhere in this document stay true. The evidence log is `<home>/plans/FN-234-evidence.md` («E1»-«E8»); the reference design (how the
+ingot, was on its Board); for a project still on its local file (the tests) the lines about `backlog.json` elsewhere in this document stay true. The evidence log is `<home>/plans/FN-234-evidence.md` («E1»-«E8»); the reference design (how the
 reference workspace keeps its backlog on GitHub) is `<home>/plans/FN-140-reference.md`.
 
 ### Decisions
@@ -766,6 +766,99 @@ These replace FN-140's planned subtasks 2-5: 2 (the port) and 5 (migration) kept
 - A Board `Id` field or a title prefix: the id is the number.
 - The PR's link to its task beyond the text `Task: #n` (no `Closes`, no linked-branch API): not tried.
 - Migrating closed tasks: they stay in the old file (an open task's closed subtasks and blockers are read from there).
+
+## Removing the local backlog (FN-570: defined, not built)
+
+fm keeps one backlog adapter, GitHub. The local file's adapter, its `backlog.json` handling and `foreman init`'s
+`backlog.json` go; a live proof gets a disposable backlog from a `gh` stand-in built on `FakeGh`. Every registered
+home is already on a Board, the sandbox last (2026-12-09). Until the subtasks below are built, the lines elsewhere in this document
+about a project on its local file stay true. Checked on 2026-12-09 at `19571a9`; the drafts are in `<home>/reports/FN-570.md`.
+
+### What goes
+
+- `providers/backlogfile.py` (`BacklogFile`, 84 lines) and `registry._make`'s file branch (`providers/registry.py:43-44`).
+- `Project.board`'s `None` (`core/project/config.py:76`): a home without `[backlog]` is a `ProjectError` from `Project.load`
+  naming the table, so `registry.setup_board`'s «no [backlog] table» check goes too.
+- In `core/tasks/backlog.py`: the docstring's «one `backlog.json` … schema 5» (`:1-3`), `new_id` (`:117`, used only by the
+  file adapter) and the file's bookkeeping keys `schema_version` and `updated` in `empty()` (`:90-91`; `empty()` stays, the
+  GitHub adapter and the panel build on it).
+- `Backlog.create` (`providers/backlog.py:29`): only `foreman init` calls it (`ui/cli/init.py:17`), and on GitHub it does
+  nothing (`providers/github/backlog.py:158`).
+- `foreman init` (`ui/cli/init.py`) stops making `backlog.json`: it takes `--backlog-repo OWNER/NAME` and `--board N`
+  (`--repo` is the code repo, `--project` the global project name: `ui/cli/parser.py:37,175`), checks them with
+  `backlog_table.board` (`core/project/backlog_table.py:34`) and writes `backlog_table.table` (`:22`) into the new
+  `foreman.toml` (it no longer carries the «point fm back» comment, FN-593); `kind = "github"` alone would not load (`repo` and `project` are required, `:44-52`). It prints
+  `foreman backlog setup` as the next step. The two flags are required only when `init` creates `foreman.toml`; an
+  existing one is never changed (as today), and without `[backlog]` `Project.load` refuses it naming the table. The
+  Verify recipe keeps its `foreman init --repo $S/app` line: since FN-592 it writes the copy's `[backlog]` before it.
+- The tests that build a home on the file (`tests/helpers.py:194` and the others the plan lists) move to `FakeGh`
+  (`tests/fakegh.py`), and the docs that name the file (this document, `README.md`, the shared instructions, the
+  define-task skill). `GLOSSARY.md`'s **Home** line is the owner's: the subtask proposes its new text, never edits it.
+
+### What stays, and why
+
+- **The frozen read.** Five registered homes (fm, baby-tramites, foreman-dashboard, factory, ingot) hold the
+  `backlog.json` their cutover froze; its closed tasks feed the panel's recent list and the metrics through `GitHubBacklog`'s join
+  (`providers/github/backlog.py:50-53`), and `find` looks an old id up in it (`:137`). The read moves into `files.Files`
+  (`providers/github/files.py`, next to `closed`, the other source of closed tasks): the file's tasks, `[]` when it is
+  absent; `GitHubBacklog` loses its `old` callable (`:29`). It becomes the one module that names `backlog.json`.
+- `legacy-ids.json` and `state/closed.json`: unchanged. `Backlog` stays a port (GitHub is an external system);
+  `BacklogBase` stays, its docstring no longer saying «both adapters».
+- **The lock** (`tests/test_backlog_only_in_adapter.py`): same text and rule, its expected set becomes
+  `{"providers/github/files.py"}`. Appending `X = "backlog.json"` to `steps/metrics.py` fails it today (`1 failed`,
+  `{'providers/b…s/metrics.py'} == {'providers/backlogfile.py'}`) and fails it the same way after the move.
+- Also the file adapter's `tach.toml` entry (`:90-94`), its lines in «Architecture» and «Ports», and the user text that
+  offers it (`providers/registry.py:65`, «or the local file»).
+
+### The cutover is gone; every home is on a Board
+
+`foreman backlog cutover` was removed in FN-593, once its last user had moved: ingot is on its Board
+(`jordisala1991/ingot-backlog`, Board 14, since 2026-12-08). The read of a cutover's frozen `backlog.json` stays
+(«What stays»).
+
+`loop/tick.py:114` loads every registered home in one list: once the adapter is gone, one home without `[backlog]` would
+stop the loop for every project. The last one, **the registered sandbox**, moved on 2026-12-09 to a scratch **private
+repo and Board** (`jordisala1991/foreman-sandbox`, Board 15), not the stand-in: its loop is the launchd loop with the
+owner's `gh`, one process for every project (`loop/tick.py:104-119`), and a stand-in first on PATH cannot be scoped to
+one project. Its tasks SB-1..SB-11 were all closed, so nothing moved over; its `backlog.json` is now
+`backlog.pre-github.json`, because in a fresh repo issue #1 is `SB-1` and a frozen closed `SB-1` would hide it
+(`providers/github/backlog.py:50-53`). Cost: the pass's read, ≈ 240 of 5000 GraphQL points an hour («Reads and writes
+per pass»).
+
+### Live proofs: a `gh` stand-in
+
+The owner's decision (2026-12-08): not a scratch repo per proof (real writes, rate limit, cleanup), not a kept local
+adapter (product code only tests use). Built in FN-592: `tests/ghstandin.py` imports `FakeGh` (`tests/fakegh.py`), never copies it:
+- `FakeGh` gains a dump and a load of its state (`fields`, `workflows`, `labels`, `issues`, `prs`); the script, under
+  `util.file_lock` on the state file, loads it, answers one call, saves it.
+- State: one JSON file in the throwaway folder, next to the `gh` wrapper the recipe puts first on PATH. The recipe checks
+  `command -v gh` names the wrapper before anything runs.
+- A call `FakeGh` does not model (an `AssertionError` or a missing `_<Op>`, `tests/fakegh.py:132-138`) is refused:
+  stderr `gh stand-in: not modelled: gh <args>`, exit 2, state not saved. stdin is read only when `--input` is in the
+  arguments (a bare read hung `gh label create` to the 60 s timeout in the spike).
+- The recipe's copy of the sandbox gets `[backlog] kind = "github"`, `repo = "o/r"`, `project = 1` (what `FakeGh` models,
+  `tests/fakegh.py:26-29`) in place of any `[backlog]` the copied `foreman.toml` holds, no `backlog.json`, then
+  `foreman backlog setup`. With `provider = "local"` the loop's only `gh` calls are `api graphql`, `api rate_limit` and
+  `label create`; the rest (`providers/github/provider.py`, `review.py`) runs only for `provider = "github"`.
+- Spiked (`<home>/plans/FN-570-spike/`): `foreman backlog setup`, `add`, `list` on a `provider = "local"` home through it;
+  `gh pr list` exits 2.
+
+### The split
+
+1. Ingot's backlog on GitHub: done (Board 14, 2026-12-08).
+2. A `gh` stand-in for live proofs, and the Verify recipe on it: done (FN-592).
+3. The registered sandbox on a scratch repo: done (Board 15, 2026-12-09). `<home>/verify.md` runs on the stand-in (FN-592)
+   and drops the `[backlog]` its copy of the sandbox's `foreman.toml` would carry.
+4. Remove the cutover: done (FN-593).
+5. The tests on `FakeGh`: FN-594.
+6. Remove the local adapter: FN-595 (after FN-594).
+
+### Left out
+
+- Merging the frozen tasks into `state/closed.json`, or deleting the five frozen files: they feed the recent list as they are.
+- Folding `BacklogBase` into `GitHubBacklog`: one subclass left, no criterion asks for it.
+- An `owner` flag on `init`: edit the table.
+- Modelling a `provider = "github"` project's `gh` calls in the stand-in: refused by design; the recipe's project is local.
 
 ## Shared resources
 
