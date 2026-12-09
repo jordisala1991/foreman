@@ -847,8 +847,8 @@ adapter (product code only tests use). A script in `tests/` imports `FakeGh` (`t
 
 1. Ingot's backlog on GitHub: done (Board 14, 2026-12-08).
 2. A `gh` stand-in for live proofs, and the Verify recipe on it: FN-592.
-3. The registered sandbox on a scratch repo: done (Board 15, 2026-12-09). Until FN-592 rewrites the Verify recipe, its
-   copy of the sandbox's `foreman.toml` holds the real `[backlog]`: a copy run with the real `gh` files into that repo.
+3. The registered sandbox on a scratch repo: done (Board 15, 2026-12-09). The Verify recipe already drops the `[backlog]`
+   its copy of the sandbox's `foreman.toml` would carry and runs on the stand-in (FN-592's change to `<home>/verify.md`).
 4. Remove the cutover: done (FN-593).
 5. The tests on `FakeGh`: FN-594.
 6. Remove the local adapter: FN-595 (after FN-594).
