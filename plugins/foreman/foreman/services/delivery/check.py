@@ -1,4 +1,5 @@
 import os
+import shutil
 import tempfile
 from dataclasses import asdict
 from pathlib import Path
@@ -11,7 +12,7 @@ from ...core.rules import decide
 from ...core.rules.risk import Facts, Plan, parse_plan, score
 from ...core.tasks import backlog
 from ...providers import registry
-from ...providers.repo import RepoError
+from ...providers.repo import Repo, RepoError
 from .. import lock
 from . import git, pulls
 
@@ -55,6 +56,14 @@ def run_tests(p: Project, cwd: Path) -> tuple[str, str]:
     return "fail", "\n".join(f"{r.out}\n{r.err}".strip().splitlines()[-TAIL_LINES:])
 
 
+def _clear_leftover(p: Project, r: Repo, tmp: Path) -> None:
+    """Removes a folder git no longer knows as a worktree at `tmp` (stray files a killed test command's survivor wrote) so the tree can
+    be made again. Only strictly inside state/trees, and never a registered worktree: otherwise nothing, and the tree's creation reports."""
+    root, folder = (p.state / "trees").resolve(), tmp.resolve()
+    if tmp.is_dir() and root in folder.parents and folder not in {w.resolve() for w in r.worktrees()}:
+        shutil.rmtree(folder)
+
+
 def tests_at(p: Project, commit: str, name: str, merge: str = "") -> tuple[str, str]:
     """`run_tests` (pass | fail | none | inconclusive) on exactly `commit` (a fresh detached worktree in state/), never on uncommitted files; with
     `merge`, on `commit` with that commit merged in. Git refusing or failing to make the tree or the merge raises DeliveryError;
@@ -65,6 +74,7 @@ def tests_at(p: Project, commit: str, name: str, merge: str = "") -> tuple[str, 
     r = registry.repo(p)
     try:
         r.remove_worktree(tmp)
+        _clear_leftover(p, r, tmp)
         try:
             r.add_detached(tmp, commit)
         except RepoError as e:

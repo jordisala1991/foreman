@@ -4,6 +4,7 @@ FOREMAN_LOCKS; the test command is a python that takes the lock `gpu` and sleeps
 import re
 import sys
 import threading
+import time
 from collections.abc import Iterator
 
 import pytest
@@ -70,3 +71,14 @@ def test_a_run_under_the_budget_with_no_lock_passes_and_one_over_it_fails(e: Env
 def test_timeout_seconds(env: Env):
     """The key `[merge] test_timeout_seconds` is 900 unless the project sets it."""
     assert env.p.get("merge", "test_timeout_seconds") == 900
+
+
+def test_a_timeout_ends_the_command_the_lock_holds(e: Env):
+    """`foreman lock … run` starts its command in its own session: the timeout must stop the lock with TERM so it stops that command."""
+    marker = e.tmp / "late.txt"
+    e.p.cfg["merge"]["test_timeout_seconds"] = 1
+    code = f"from foreman.services import lock; lock.Resource('gpu').run('t', 't', ['sh', '-c', 'sleep 2; echo late > {marker}'])"
+    e.p.cfg["merge"]["test"] = f'{sys.executable} -c "{code}"'
+    assert check.run_tests(e.p, e.tmp)[0] == "fail"
+    time.sleep(3)
+    assert not marker.exists()
