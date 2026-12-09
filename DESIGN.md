@@ -95,7 +95,7 @@ Each tick, per project, each step isolated (an exception goes to `state/errors.j
 into a finding), and inside a step each task isolated (a failure blocks that task with the reason; the others go
 on). The heartbeat is written before every step, so a long test run does not look like a dead loop. A command run in its own session (the test command) is
 recorded in `state/groups.json` with its process group while it runs (`proc.run_allowing`); at start, before any tick, the loop kills (TERM, then KILL) the groups
-a previous loop left alive, and logs each in events; the check they belonged to stored no verdict, so it runs again. A `foreman lock … run` command's group is recorded in the
+a previous loop left alive, and logs each in events; the check they belonged to stored no verdict, so it runs again. A test command past its time limit gets TERM to its group, then KILL after `proc.REAP_GRACE_S`, so a `foreman lock … run` in it stops its own command. A `foreman lock … run` command's group is recorded in the
 resource's held entry and killed on TERM/INT/HUP, or by the next look at the resource when its holder died.
 
 1. **heartbeat**: `state/loop.json`.
@@ -137,7 +137,7 @@ resource's held entry and killed on TERM/INT/HUP, or by the next look at the res
    one at a time, in the background (branch checks, merged checks and main's tests take the project's one turn,
    `check.tests_key`: two runs of the test command never overlap; one that finds the turn taken waits for a next tick) (a tick waits for it only `BACKGROUND_WAIT_S`, so answers, launches and merges keep
    flowing; each task is read again just before its turn): tests on exactly its committed head
-   (a fresh detached worktree, never uncommitted files; a leftover tree of an earlier run is removed first, even one git left locked; git failing to create the tree is a `DeliveryError` naming the tree (a log line, a blocked branch check), never a failed test; one killed while it still waits for a lock is inconclusive, stores nothing and is run again), diff, deleted files,
+   (a fresh detached worktree, never uncommitted files; a leftover tree of an earlier run is removed first, even one git left locked, or a folder of stray files git does not know (inside `state/trees` only, never a registered worktree); git failing to create the tree is a `DeliveryError` naming the tree (a log line, a blocked branch check), never a failed test; one killed while it still waits for a lock is inconclusive, stores nothing and is run again), diff, deleted files,
    dependencies, the paths it touches, conflicts with main, the review's verdict → risk `low|medium|high` with
    reasons. A branch that conflicts with main waits, shown, until someone wants it merged (the owner's accept or the
    autonomy): then it goes back to its agent with a note to merge main, and merges once resolved without a new accept.

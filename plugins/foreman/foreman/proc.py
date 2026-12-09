@@ -105,14 +105,17 @@ def reap(groups: Path, grace: float = REAP_GRACE_S) -> list[int]:
 
 def stop(g: Group, grace: float = REAP_GRACE_S, child: subprocess.Popen[str] | subprocess.Popen[bytes] | None = None) -> bool:
     """Kills `g` if it is still the recorded group (alive, and the leader's start stamp equal: a reused pid is not touched): TERM,
-    then KILL after `grace` seconds. `child`, the leader when the caller started it and has not waited for it, is polled meanwhile:
+    then KILL after `grace` seconds. It waits for the whole group, not only its leader: a member (`foreman lock … run`) stops its own
+    command on TERM before the KILL. `child`, the leader when the caller started it and has not waited for it, is polled meanwhile:
     its zombie would keep the group signalable for the whole grace. True when it was the recorded group."""
     if not (_alive(g.pgid) and started(g.pgid) == g.started):
         return False
     with contextlib.suppress(OSError):
         os.killpg(g.pgid, signal.SIGTERM)
     end = time.monotonic() + grace
-    while (child is None or child.poll() is None) and _alive(g.pgid) and time.monotonic() < end:
+    while _alive(g.pgid) and time.monotonic() < end:
+        if child:
+            child.poll()
         time.sleep(0.1)
     with contextlib.suppress(OSError):
         os.killpg(g.pgid, signal.SIGKILL)
@@ -148,17 +151,16 @@ def _wait(p: subprocess.Popen[str], args: Sequence[str], limit: Callable[[], flo
                 if time.monotonic() - t0 > (seconds := limit()):
                     raise ProcError(f"{_name(args)}: timed out after {seconds:g}s", timed_out=True) from None
     finally:  # past the limit, or the caller interrupted, or `limit` raised: the group goes, as with subprocess.run
-        if p.poll() is None:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(p.pid, signal.SIGKILL)
+        if p.poll() is None and (g := group_of(p.pid)):
+            stop(g, REAP_GRACE_S, p)
 
 
 def run_allowing(
     args: Sequence[str], limit: Callable[[], float], *, cwd: Path | None = None, env: Mapping[str, str] | None = None, groups: Path | None = None
 ) -> Result:
     """`run` whose time limit is `limit()` seconds, read again every POLL_S: a caller that knows time the program spent waiting
-    for something else raises it. The program runs in its own session; past the limit its whole group is killed. With `groups`, the
-    group is recorded there (a `Group`) while the program runs."""
+    for something else raises it. The program runs in its own session; past the limit its whole group gets TERM, then KILL after
+    `REAP_GRACE_S`. With `groups`, the group is recorded there (a `Group`) while the program runs."""
     p = _spawn(args, cwd, env, None)
     with p:  # leaving it closes the pipes (a killed program's are not read) and waits for the program
         mine = _record(groups, p.pid)

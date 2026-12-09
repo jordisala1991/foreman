@@ -147,3 +147,15 @@ def test_stop_reaps_its_own_child_without_waiting_the_grace():
     assert proc.stop(g, grace=30, child=p)
     assert time.monotonic() - t0 < 10
     p.wait(timeout=5)
+
+
+def test_stop_waits_for_the_whole_group_after_the_leader_exits(tmp_path: Path):
+    """The leader dies on TERM at once; a member that traps TERM still finishes its cleanup before the KILL."""
+    done = tmp_path / "F"
+    member = tmp_path / "member.sh"
+    member.write_text(f"trap 'sleep 1; touch {done}; exit' TERM\nsleep 30 &\nwait\n")
+    p = subprocess.Popen(["sh", "-c", f"sh {member} & wait"], start_new_session=True)
+    time.sleep(0.5)
+    assert (g := proc.group_of(p.pid))
+    assert proc.stop(g, 5, p)
+    assert done.exists()
