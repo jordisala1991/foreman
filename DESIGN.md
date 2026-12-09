@@ -572,15 +572,14 @@ Drafted in `<home>/reports/FN-204.md`, to be filed under FN-203 in triage:
 2. The Orca adapter (after 1; gated by Q1-Q5).
 3. Seen acting in a real project (after 2).
 
-## The backlog on GitHub (FN-234: defined; D2, D3, D4 and D6 built)
+## The backlog on GitHub (FN-234: defined; D2, D3 and D4 built; D6's cutover built, then removed in FN-593)
 
 FN-140 moves a project's backlog from `<home>/backlog.json` to the issues of its repo and one **Board** (a GitHub Project v2).
 This section is the definition: where every key of a task goes, the statuses, the ids, the calls a pass makes, where the
 questions live, and the subtasks that build it. D2 (the port), D3 (`[backlog]`, `foreman backlog setup` and the reads, in
 `providers/github/`: api, board, issues, backlog) and D4 (the writes: one diff-based `edit()` read back, in apply, writes and files;
-the pure parts in `core/tasks/`: changes, drags) and D6 (`foreman backlog cutover --repo OWNER/NAME --project N [--owner LOGIN]
-[--dry-run]`: the rules in `core/tasks/cutover.py`, the filing in `providers/github/cutover.py`) are built; for a project still on
-its local file (the sandbox, the tests, fm until its cutover) the lines about `backlog.json` elsewhere in this document stay true. The evidence log is `<home>/plans/FN-234-evidence.md` («E1»-«E8»); the reference design (how the
+the pure parts in `core/tasks/`: changes, drags) are built; D6's `foreman backlog cutover` moved each project's open tasks to its Board and is gone (FN-593, after the last project,
+ingot, was on its Board); for a project still on its local file (the sandbox, the tests) the lines about `backlog.json` elsewhere in this document stay true. The evidence log is `<home>/plans/FN-234-evidence.md` («E1»-«E8»); the reference design (how the
 reference workspace keeps its backlog on GitHub) is `<home>/plans/FN-140-reference.md`.
 
 ### Decisions
@@ -595,7 +594,7 @@ The owner's chat for FN-140 (2026-11-21), one line each:
 - `decision.writing`: text written to an issue is cleaned of ANSI escapes and C0 controls but newline and tab (`issues.clean`), because GitHub stores ESC as `^[` and the read-back would differ; every write is read back; Status set on the Board; close = done, closed as not planned = canceled, duplicate = duplicate.
 - `decision.claim`: one loop (this Mac) owns the Board for now; multi-person claiming is out of scope.
 - `decision.panel`: the panel keeps its API and reads through the port; the Board is an extra view, not a replacement.
-- `decision.cutover`: one switch: open tasks become issues (their old id written in the issue), closed tasks stay in the old file kept read-only, then `foreman.toml` points fm at GitHub.
+- `decision.cutover` (the command is gone, FN-593): one switch: open tasks become issues (their old id written in the issue), closed tasks stay in the old file kept read-only, then `foreman.toml` points fm at GitHub.
 - `decision.ids`: left open for this definition (PRs share the issue numbering); answered below.
 
 The owner's answers to FN-234 Q2 (2026-11-21, «all five as you recommend»):
@@ -695,8 +694,8 @@ and fm moves the card back to the snapshot's Status. An issue closed by hand whi
 
 - A new task's id is `FN-<issue number>`, found on GitHub as `gh issue view <number>`; PRs share the numbering, so ids skip the numbers PRs take.
 - `foreman show FN-302` when #302 is a PR: `foreman: no task FN-302: #302 is a pull request` (one `issueOrPullRequest` read). A number that is an issue but not on the Board: `no task FN-n: #n is not on the Board`. A number the map holds: `no task FN-272: #272 is FN-140`, so a task has one id.
-- Migrated open tasks keep their old id: `<home>/legacy-ids.json` (`{"FN-140": 272, …}`) is written once at the cutover and read by the port (`number("FN-140")` = the map's value, else the digits); the issue's first body line is `<!-- foreman:legacy-id=FN-140 -->` for people reading GitHub. Their local state (worktree, branch `fm/FN-140…`, `plans/FN-140.md`, reports) is keyed by the old id and needs no rename.
-- The cutover refuses unless the repo's newest issue or PR number is ≥ the highest id of the old file, open or closed (today 271 ≥ 234): every number fm gives later is then above every legacy id, so an id never means two tasks.
+- Migrated open tasks keep their old id: `<home>/legacy-ids.json` (`{"FN-140": 272, …}`) was written once by the cutover (gone, FN-593) and read by the port (`number("FN-140")` = the map's value, else the digits); the issue's first body line is `<!-- foreman:legacy-id=FN-140 -->` for people reading GitHub. Their local state (worktree, branch `fm/FN-140…`, `plans/FN-140.md`, reports) is keyed by the old id and needs no rename.
+- The cutover (gone, FN-593) refused unless the repo's newest issue or PR number is ≥ the highest id of the old file, open or closed (today 271 ≥ 234): every number fm gives later is then above every legacy id, so an id never means two tasks.
 - Closed tasks stay in the old file, read-only, under their old ids; an id is looked up in the legacy map first, then in the old file (so `FN-100`, a closed task, is never #100, a PR), then as a number.
 
 Worked example: FN-140 is migrated as issue #272 and stays `FN-140` (`legacy-ids.json` holds `"FN-140": 272`); a task filed later as issue #301 is
@@ -758,7 +757,7 @@ These replace FN-140's planned subtasks 2-5: 2 (the port) and 5 (migration) kept
 - **D3 A project on GitHub: Board setup and reads** (after D2). With `[backlog]` pointing at a repo and Board, `foreman list`, `show` and the panel read the tasks from it: `foreman backlog setup` creates the 9 Status options, the 10 other fields and the label and deletes the workflows, idempotently; every field shown from a scratch Board of 20 open tasks; `FN-<number>` ids, a PR's number refused with its text, legacy ids through `legacy-ids.json`, an id looked up in the map, then the old file, then as a number, and `FN-272` refused as `#272 is FN-140`; the panel's recent list and the metrics read closed tasks from the old file and `state/closed.json`; a request per page of 50 open tasks, all pages read, a rate limit stops calls until the reset; a project without `[backlog]` still runs on its file.
 - **D4 A project on GitHub: writes** (after D3). Every write of the backlog lands on the Board and is read back: `add`, `go`, `edit` (dropping the plan), `ready`, `done`, `cancel`, `block`/`unblock`, `ask`/`answer` (the label), sub-issue and blocker writes; a write that did not stick is an error naming the field; a close sets its reason and the Status in one request and keeps the read-back task in `state/closed.json` in the format of the `closed` row; a rate limit waits for the reset with no retry loop in the adapter (retrying stays in `loop.guarded`); calls per operation equal the table above (±1); the pass's read and every write with its snapshot update run under the backlog lock, a drag Triage → Backlog is a Go with `go`'s checks, any other drag is an error line and the card is moved back, and the first pass (no snapshot) detects no drag.
 - **D5 A full task on GitHub, seen on the sandbox** (after D4). The loop runs a task end to end on a scratch Board: filed, let in, planned, worked, reviewed, accepted and merged, with a screenshot of the Board after each move; the panel and `foreman watch` match `foreman list`/`show` and the file's output; a project without `[backlog]` is unchanged.
-- **D6 Migration and cutover of fm** (after D5, the owner present). fm's open tasks live on the real Board and `backlog.json` is no longer used: a dry run prints each open task's future issue, fields and id and writes nothing; the cutover files every open task with its legacy id, keeps the closed ones read-only in the old file and refuses on a collision («Ids»); an open migrated task's closed subtasks and blockers are read from the old file; filing runs in the order of «Reads and writes per pass», and one cut short leaves an issue with no card, skipped by the read and named in an error line; afterwards `foreman list` shows the same open tasks; pointing `foreman.toml` back restores the file; the real Board has the setup's fields and no workflows.
+- **D6 Migration and cutover of fm** (done; the command removed in FN-593) (after D5, the owner present). fm's open tasks live on the real Board and `backlog.json` is no longer used: a dry run prints each open task's future issue, fields and id and writes nothing; the cutover files every open task with its legacy id, keeps the closed ones read-only in the old file and refuses on a collision («Ids»); an open migrated task's closed subtasks and blockers are read from the old file; filing runs in the order of «Reads and writes per pass», and one cut short leaves an issue with no card, skipped by the read and named in an error line; afterwards `foreman list` shows the same open tasks; pointing `foreman.toml` back restores the file; the real Board has the setup's fields and no workflows.
 
 ### Left out
 
@@ -973,7 +972,7 @@ posted (it stays in fm: `show`, the panel); a cancel closes the PR without a com
 and merge the class scans what would leave for the task-ID pattern (`PREFIX-<n>`, any case) and local paths (`/Users/`,
 the home folder): a hit in a commit message of the branch is a `Leak`, and the task goes back to its agent as a failing
 check with the line (`pulls.prepare`); a hit in the title, goal or branch name blocks the task for the owner (the agent
-cannot change them). `foreman backlog setup` and `cutover` refuse a Board whose repo is the project's own remote.
+cannot change them). `foreman backlog setup` refuses a Board whose repo is the project's own remote.
 
 ## Recurring tasks
 
@@ -1278,10 +1277,10 @@ its own layer and the ones below, never above. Three leaf files stay at `foreman
 | steps | `foreman/steps/` | sources, release, talk, recover, reviewing, mechanic, folders, notify, parents, metrics, schedule, live, `health/`: health, checks, main_tests, notes, report | one step of a tick, or a view over several pieces |
 | services | `foreman/services/` | `agents/`: brief, worktree, launch, running · `delivery/`: git, check, merge, pulls, mergecheck · lock, launchd, runsource, scratch | the outside world: processes, the lock, git through `Repo` and agents through `Runner`; called by steps |
 | registry | `foreman/providers/registry.py` | | picks the adapter, and hands out the repo, the runner and the backlog (`registry.repo(p)`, `registry.runner(p)`, `registry.rows(p)`, `registry.backlog(p)`; `registry.tick_scope(p)` makes a tick load the backlog once) (the only importer of the adapters outside `providers/`, save `steps/health/checks.py` and `steps/health/orca.py`; enforced by `tests/test_adapters_only_through_registry.py`, not by tach) |
-| adapters | `foreman/providers/` | local · `github/`: provider, types, checks, review, api, board, issues, backlog, apply, writes, files, cutover · gitrepo · backlogfile · `claude/`: sessions, rows, login · `orca/`: cli, settings, coordinator, rows, sessions | one per platform, `gitrepo` (the one module that runs git on a repo), `backlogfile` (the `Backlog`'s local adapter, the one module that names `backlog.json`), `claude` (the one that builds a claude command line) and `orca` (agents as Orca chats), the `Runner`'s adapters; they see their port, never the loop or each other |
+| adapters | `foreman/providers/` | local · `github/`: provider, types, checks, review, api, board, issues, backlog, apply, writes, files · gitrepo · backlogfile · `claude/`: sessions, rows, login · `orca/`: cli, settings, coordinator, rows, sessions | one per platform, `gitrepo` (the one module that runs git on a repo), `backlogfile` (the `Backlog`'s local adapter, the one module that names `backlog.json`), `claude` (the one that builds a claude command line) and `orca` (agents as Orca chats), the `Runner`'s adapters; they see their port, never the loop or each other |
 | ports | `foreman/providers/` | `__init__.py` · repo · runner · backlog · backlogbase | the `Provider` interface; `Repo`, every git operation on a repo (typed: heads, diff counts, conflicts, worktrees, the merge outcome); `Runner`, every agent session (typed: `State`, `SessionRef`, `Rows`); `Backlog`, every read and write of the backlog (tasks cross it as dicts); `BacklogBase`, the seven `Backlog` writes both adapters inherit, each inside the adapter's own `edit()` |
 | proc | `foreman/proc.py` | | the one module that runs programs |
-| core | `foreman/core/` | `project/`: config, registry, repos, plugin, recurring_table, backlog_table · `tasks/`: backlog, questions, blockers, subtasks, tasktypes, taskrepo, listing, editing, recurring, board, ids, issues, changes, drags, cutover, runs, recovery · `review/`: verdict, inline, describe, evidence, reviews · `rules/`: risk, decide · `oversight/`: guard, shellscope, diagnosis, costs | vocabulary, pure rules and the plain files that do not vary |
+| core | `foreman/core/` | `project/`: config, registry, repos, plugin, recurring_table, backlog_table · `tasks/`: backlog, questions, blockers, subtasks, tasktypes, taskrepo, listing, editing, recurring, board, ids, issues, changes, drags, runs, recovery · `review/`: verdict, inline, describe, evidence, reviews · `rules/`: risk, decide · `oversight/`: guard, shellscope, diagnosis, costs | vocabulary, pure rules and the plain files that do not vary |
 
 Core areas, in their `depends_on` order: `project` (foreman.toml, the registry of homes, repos, the `[[recurring]]` tables, the plugin's text) →
 `tasks` (the backlog's vocabulary and pure functions, questions, blockers, subtasks, types, edits, recurring entries) and `review` (the verdict,

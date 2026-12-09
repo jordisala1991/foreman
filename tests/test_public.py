@@ -181,12 +181,3 @@ class TestBacklogSetup:
     def test_setup_goes_on_with_another_repo_or_public_off(self, fake: FakeGh):
         assert "Status: options replaced" in fm(self.env("o/private", True).home, "backlog", "setup")
         assert "already set up" in fm(self.env("O/R", False).home, "backlog", "setup")  # the same fake Board, set up above
-
-    def test_cutover_refuses_the_same_public_repo(self, fake: FakeGh):
-        e = Env()
-        git(e.repo, "remote", "add", "origin", "git@github.com:o/r.git")
-        public(e)
-        e.p.set_paused(True)
-        with pytest.raises(SystemExit, match="would be public"):
-            fm(e.home, "backlog", "cutover", "--repo", "O/r", "--project", "1")
-        assert fake.calls == []
