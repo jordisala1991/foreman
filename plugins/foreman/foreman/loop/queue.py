@@ -80,7 +80,9 @@ def gate_merge(p: Project, i: dict[str, Any]) -> bool:
         head, main_head = (registry.repo(p).head(r) for r in (i["branch"], p.get("project", "main")))
         has_test = bool(p.get("merge", "test"))
         as_today = decide.as_today(has_test, has_test and git.conflicts(p, i["branch"]))
-        step = decide.merge_gate(c, head, main_head, int(i.get("failure_streak") or 0), as_today)
+        acc: dict[str, Any] = i.get("accepted") or {}
+        accepted_at = str(acc.get("at", ""))
+        step = decide.merge_gate({**c, "accepted_at": accepted_at}, head, main_head, int(i.get("failure_streak") or 0), as_today)
         if step != "check" or not first:
             break
         t = util.start_background(check.tests_key(p), p.errors, lambda: merged_guarded(p, tid))

@@ -173,6 +173,11 @@ class TestMergeGate:
             (check(merged_with="m", tests="fail", returned=True), "h", "m", 2, False, "check"),
             (merged, "h", "m2", 0, False, "check"),  # main moved after a passing merged check
             (check(tests="pass"), "h", "m", 0, False, "check"),  # only checked on the branch alone
+            *[  # accepted at 10:01:32 over a merged fail stored before it: run again; stored after it: as a fail
+                (check(merged_with="m", tests="fail", at=at, accepted_at="2026-12-09 10:01:32"), "h", "m", n, False, want)
+                for at, wants in (("2026-12-09 09:32:00", ("check",) * 3), ("2026-12-09 10:02:00", ("failing", "failing", "owner")))
+                for n, want in enumerate(wants)
+            ],
         ]
         for c, head, main, failed, as_today, want in rows:
             assert merge_gate(c, head, main, failed, as_today) == want, (c, head, main, failed, as_today)

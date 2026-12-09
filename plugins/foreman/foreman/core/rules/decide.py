@@ -171,14 +171,15 @@ def merge_gate(c: Mapping[str, Any], head: str, main_head: str, failed: int, as_
     `failing` (back to its agent: it fails merged with main) or `owner` (past MAX_FAILURE_RETURNS: its accept lapses).
     `as_today`: no test command (the PR's CI stands in) or a conflict with main (the merge returns it, FN-133); it and
     a moved branch (the merge refuses it) go to the merge as today. A merged result counts only for this head and main,
-    and a merged failure only until it went back to its agent (`returned`): its redelivery is run merged again."""
+    and a merged failure only if stored after the accept (`c["accepted_at"]`, the accept's `at`) and until it went back to its agent
+    (`returned`): an accept over an older one, or a redelivery, is run merged again."""
     if as_today or c.get("head") != head:
         return "merge"
     if c.get("merged_with") != main_head:
         return "check"
     if c.get("tests") != "fail":
         return "merge"
-    if c.get("returned"):
+    if c.get("returned") or c.get("at", "") < c.get("accepted_at", ""):
         return "check"
     return "failing" if failed < MAX_FAILURE_RETURNS else "owner"
 
