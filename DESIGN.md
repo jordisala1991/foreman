@@ -770,8 +770,8 @@ These replace FN-140's planned subtasks 2-5: 2 (the port) and 5 (migration) kept
 ## Removing the local backlog (FN-570: defined, not built)
 
 fm keeps one backlog adapter, GitHub. The local file's adapter, its `backlog.json` handling and `foreman init`'s
-`backlog.json` go; a live proof gets a disposable backlog from a `gh` stand-in built on `FakeGh`; the sandbox, the
-last registered home on the file, moves first. Until the subtasks below are built, the lines elsewhere in this document
+`backlog.json` go; a live proof gets a disposable backlog from a `gh` stand-in built on `FakeGh`. Every registered
+home is already on a Board, the sandbox last (2026-12-09). Until the subtasks below are built, the lines elsewhere in this document
 about a project on its local file stay true. Checked on 2026-12-09 at `19571a9`; the drafts are in `<home>/reports/FN-570.md`.
 
 ### What goes
@@ -797,8 +797,8 @@ about a project on its local file stay true. Checked on 2026-12-09 at `19571a9`;
 
 ### What stays, and why
 
-- **The frozen read.** Four registered homes (fm, baby-tramites, foreman-dashboard, factory) hold the `backlog.json` their
-  cutover froze; its closed tasks feed the panel's recent list and the metrics through `GitHubBacklog`'s join
+- **The frozen read.** Five registered homes (fm, baby-tramites, foreman-dashboard, factory, ingot) hold the
+  `backlog.json` their cutover froze; its closed tasks feed the panel's recent list and the metrics through `GitHubBacklog`'s join
   (`providers/github/backlog.py:50-53`), and `find` looks an old id up in it (`:137`). The read moves into `files.Files`
   (`providers/github/files.py`, next to `closed`, the other source of closed tasks): the file's tasks, `[]` when it is
   absent; `GitHubBacklog` loses its `old` callable (`:29`). It becomes the one module that names `backlog.json`.
@@ -810,20 +810,20 @@ about a project on its local file stay true. Checked on 2026-12-09 at `19571a9`;
 - Also the file adapter's `tach.toml` entry (`:90-94`), its lines in «Architecture» and «Ports», and the user text that
   offers it (`providers/registry.py:65`, «or the local file»).
 
-### The cutover is gone; one home is still on the file
+### The cutover is gone; every home is on a Board
 
 `foreman backlog cutover` was removed in FN-593, once its last user had moved: ingot is on its Board
 (`jordisala1991/ingot-backlog`, Board 14, since 2026-12-08). The read of a cutover's frozen `backlog.json` stays
 («What stays»).
 
-`loop/tick.py:114` loads every registered home in one list: once the adapter is gone, one home without `[backlog]` stops
-the loop for every project. The last one is **the registered sandbox**, and it moves before the removal: a scratch
-**private repo and Board**, not the stand-in. Its loop is the launchd loop with the owner's `gh`, one process for every
-project (`loop/tick.py:104-119`): a stand-in first on PATH cannot be scoped to one project. Its tasks SB-1..SB-11 are all
-closed, so nothing moves over: `[backlog]` goes in its `foreman.toml`, `foreman backlog setup` runs, and its
-`backlog.json` is renamed `backlog.pre-github.json`, because in a fresh repo issue #1 is `SB-1` and the frozen closed
-`SB-1` would hide it (`providers/github/backlog.py:50-53`). Cost: the pass's read, ≈ 240 of 5000 GraphQL points an hour
-(«Reads and writes per pass»).
+`loop/tick.py:114` loads every registered home in one list: once the adapter is gone, one home without `[backlog]` would
+stop the loop for every project. The last one, **the registered sandbox**, moved on 2026-12-09 to a scratch **private
+repo and Board** (`jordisala1991/foreman-sandbox`, Board 15), not the stand-in: its loop is the launchd loop with the
+owner's `gh`, one process for every project (`loop/tick.py:104-119`), and a stand-in first on PATH cannot be scoped to
+one project. Its tasks SB-1..SB-11 were all closed, so nothing moved over; its `backlog.json` is now
+`backlog.pre-github.json`, because in a fresh repo issue #1 is `SB-1` and a frozen closed `SB-1` would hide it
+(`providers/github/backlog.py:50-53`). Cost: the pass's read, ≈ 240 of 5000 GraphQL points an hour («Reads and writes
+per pass»).
 
 ### Live proofs: a `gh` stand-in
 
@@ -847,11 +847,11 @@ adapter (product code only tests use). A script in `tests/` imports `FakeGh` (`t
 
 1. Ingot's backlog on GitHub: done (Board 14, 2026-12-08).
 2. A `gh` stand-in for live proofs, and the Verify recipe on it: FN-592.
-3. The registered sandbox on a scratch repo (ops, the owner present; after FN-592: the recipe copies the sandbox's
-   `foreman.toml`, and once it holds the real `[backlog]` a copy run with the real `gh` would file into that repo).
+3. The registered sandbox on a scratch repo: done (Board 15, 2026-12-09). Until FN-592 rewrites the Verify recipe, its
+   copy of the sandbox's `foreman.toml` holds the real `[backlog]`: a copy run with the real `gh` files into that repo.
 4. Remove the cutover: done (FN-593).
 5. The tests on `FakeGh`: FN-594.
-6. Remove the local adapter: FN-595 (after 3 and FN-594).
+6. Remove the local adapter: FN-595 (after FN-594).
 
 ### Left out
 
