@@ -825,8 +825,8 @@ The owner's decision (2026-12-08): not a scratch repo per proof (real writes, ra
 adapter (product code only tests use). Built in FN-592: `tests/ghstandin.py` imports `FakeGh` (`tests/fakegh.py`), never copies it:
 - `FakeGh` gains a dump and a load of its state (`fields`, `workflows`, `labels`, `issues`, `prs`); the script, under
   `util.file_lock` on the state file, loads it, answers one call, saves it.
-- State: one JSON file in the throwaway folder, next to the `gh` wrapper the recipe puts first on PATH. The recipe checks
-  `command -v gh` names the wrapper before anything runs.
+- State: one JSON file in the throwaway folder, next to the `gh` wrapper the recipe puts first on PATH, written by
+  `tests/ghstandin.sh` (also used by `demo/setup.sh`). The recipe checks `command -v gh` names the wrapper before anything runs.
 - A call `FakeGh` does not model (an `AssertionError` or a missing `_<Op>`, `tests/fakegh.py:132-138`) is refused:
   stderr `gh stand-in: not modelled: gh <args>`, exit 2, state not saved. stdin is read only when `--input` is in the
   arguments (a bare read hung `gh label create` to the 60 s timeout in the spike).

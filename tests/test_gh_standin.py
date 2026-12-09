@@ -11,6 +11,7 @@ from fakegh import FakeGh
 from helpers import PLUGIN, ROOT, Env
 
 SCRIPT = ROOT / "tests/ghstandin.py"
+WRAPPER = ROOT / "tests/ghstandin.sh"
 
 
 def stand_in(state: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -36,11 +37,9 @@ def test_add_then_list_in_two_processes_keep_the_task(tmp_path: Path, fake_gh: F
     e = Env()  # its Board set up on the test's FakeGh
     state = tmp_path / "st.json"
     state.write_text(json.dumps(fake_gh.dump()))
-    gh = tmp_path / "bin/gh"
-    gh.parent.mkdir()
-    gh.write_text(f'#!/bin/sh\nexec {sys.executable} {SCRIPT} {state} "$@"\n')
-    gh.chmod(0o755)
-    env = {**os.environ, "PATH": f"{gh.parent}{os.pathsep}{os.environ['PATH']}", "PYTHONPATH": str(PLUGIN)}
+    bin_ = tmp_path / "bin"
+    subprocess.run(["sh", str(WRAPPER), str(bin_), str(state)], check=True)
+    env = {**os.environ, "PATH": f"{bin_}{os.pathsep}{os.environ['PATH']}", "PYTHONPATH": str(PLUGIN)}
 
     def foreman(*args: str) -> str:
         r = subprocess.run([sys.executable, str(PLUGIN / "bin/foreman"), "--home", str(e.home), *args], capture_output=True, text=True, timeout=60, env=env)
