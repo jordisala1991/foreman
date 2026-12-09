@@ -3,6 +3,7 @@ foreman/, and on `bin/foreman`, which has no `.py` suffix: the real target, run 
 walks only its subpackages, so the tree needs the `__init__.py` chain to reproduce."""
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -83,16 +84,31 @@ def test_a_subpackage_counts_as_an_entry(tmp_path: Path) -> None:
 
 
 def test_core_tasks_may_hold_its_count_on_main(tmp_path: Path) -> None:
-    assert size(tmp_path, 1, extra=modules("core/tasks", 18)).returncode == 0
+    assert size(tmp_path, 1, extra=modules("core/tasks", 17)).returncode == 0
 
 
 def test_core_tasks_over_its_ceiling_fails(tmp_path: Path) -> None:
-    result = size(tmp_path, 1, extra=modules("core/tasks", 19))
+    result = size(tmp_path, 1, extra=modules("core/tasks", 18))
     assert result.returncode != 0
-    assert f"{PKG}/core/tasks has 19 entries, at most 18" in result.stdout
+    assert f"{PKG}/core/tasks has 18 entries, at most 17" in result.stdout
 
 
 def test_the_ceiling_is_only_for_core_tasks(tmp_path: Path) -> None:
     result = size(tmp_path, 1, extra=modules("core/review", 16))
     assert result.returncode != 0
     assert "core/review has 16 entries, at most 15" in result.stdout
+
+
+def entries(directory: Path) -> int:
+    """The entries `make size` counts: .py modules except __init__.py, plus subdirectories except __pycache__."""
+    return sum(1 for p in directory.iterdir() if (p.is_file() and p.suffix == ".py" and p.name != "__init__.py") or (p.is_dir() and p.name != "__pycache__"))
+
+
+def test_no_ceiling_is_above_its_directorys_entry_count() -> None:
+    line = re.search(r"^DIR_CEILINGS = (.*)$", (ROOT / "Makefile").read_text(), re.M)
+    assert line is not None
+    ceilings = [c.split("=") for c in line.group(1).split()]
+    assert ceilings
+    for directory, ceiling in ceilings:
+        count = entries(ROOT / directory)
+        assert int(ceiling) <= count, f"{directory}: ceiling {ceiling} is above its {count} entries: lower it in the Makefile and DESIGN.md"
