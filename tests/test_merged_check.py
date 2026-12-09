@@ -154,6 +154,35 @@ class TestMerged:
         assert len(e.calls()) == before
         assert not (e.repo / "b.py").exists()
 
+    def older_merged_fail(self, e: Env, tid: str) -> None:
+        """IG-13: a merged fail stored before the owner's accept (the stored result may be the machine's)."""
+        c = e.task(tid)["check"]
+        stored = {**c, "tests": "fail", "merged_with": self.main(e), "at": "2000-01-01 09:32:00"}
+        registry.backlog(e.p).update(tid, check=stored, failure_streak=2)
+        merge.accept(e.p, tid)
+
+    def test_an_accept_over_an_older_merged_fail_runs_it_again(self):
+        e = self.env("true")
+        (tid,) = self.deliver(e, {"a.py": "a\n"})
+        self.older_merged_fail(e, tid)
+        runs = self.runs()
+        assert queue.gate_merge(e.p, e.task(tid))
+        assert self.runs() == runs + 1
+        assert not [t for t in events(e, tid) if t.startswith("its accept lapses")]
+
+    def test_a_fresh_merged_fail_after_such_an_accept_lapses_it_once(self):
+        e = self.env("true")
+        e.p.cfg["merge"]["test"] = f"basename $PWD >> {self.log}; ! git rev-parse -q --verify MERGE_HEAD >/dev/null"
+        (tid,) = self.deliver(e, {"a.py": "a\n"})
+        self.older_merged_fail(e, tid)
+        runs = self.runs()
+        assert not queue.gate_merge(e.p, e.task(tid))
+        assert self.runs() == runs + 1
+        assert e.task(tid).get("accepted") is None
+        assert [t for t in events(e, tid) if t.startswith("its accept lapses")]
+        tick.tick(e.p)
+        assert self.runs() == runs + 1
+
     def test_a_git_failure_at_the_merge_is_not_a_test_failure(self):
         e = self.env("true")
         with pytest.raises(DeliveryError):
