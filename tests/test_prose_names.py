@@ -108,6 +108,30 @@ def stale_files(root: Path, tracked: set[str]) -> list[str]:
     return found
 
 
+def unlisted(root: Path) -> list[str]:
+    """Each module under a package of foreman/ that DESIGN.md's Architecture table does not list in its area's segment (FN-601):
+    an area dir `x/y/` by the text after `` `y/`: `` up to the next ` · `; a layer dir `x/` by every row whose Package names it."""
+    lines = (root / "DESIGN.md").read_text().splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith("| Layer | Package"))
+    rows: list[list[str]] = []
+    for line in lines[start + 2 :]:
+        if not line.startswith("|"):
+            break
+        rows.append([c.strip() for c in line.strip("|").split(" | ")])
+    pkg = root / "plugins/foreman/foreman"
+    found: list[str] = []
+    for d in sorted(p for p in pkg.rglob("*") if p.is_dir()):
+        modules = sorted(f for f in d.glob("*.py") if f.name != "__init__.py")
+        rel = d.relative_to(pkg).as_posix()
+        if "/" in rel:
+            marker = f"`{d.name}/`:"
+            segment = " ".join(r[2].split(marker, 1)[1].split(" · ")[0] for r in rows if marker in r[2])
+        else:
+            segment = " ".join(r[2] for r in rows if f"foreman/{rel}/" in r[1])
+        found += [f"{rel}/{f.name}" for f in modules if not re.search(rf"\b{f.stem}\b", segment)]
+    return found
+
+
 def test_main_has_no_stale_name():
     assert stale(ROOT) == []
 
@@ -119,6 +143,10 @@ def test_main_names_no_missing_test():
 def test_main_names_no_missing_file():
     files = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\n")
     assert stale_files(ROOT, {Path(f).name for f in files}) == []
+
+
+def test_main_lists_every_module():
+    assert unlisted(ROOT) == []
 
 
 def tree(root: Path, rel: str, text: str) -> None:
@@ -201,3 +229,20 @@ def test_a_missing_test_is_reported(tmp_path: Path, text: str, expected: list[st
 def test_a_missing_file_is_reported(tmp_path: Path, text: str, expected: list[str]):
     tree(tmp_path, "DESIGN.md", text)
     assert stale_files(tmp_path, {"x.py"}) == expected
+
+
+@pytest.mark.parametrize(
+    ("steps", "expected"),
+    [
+        ("sources, watch, `health/`: health, orca", []),
+        ("sources, watch, `health/`: health", ["steps/health/orca.py"]),
+        ("sources, `health/`: health, orca", ["steps/watch.py"]),
+    ],
+)
+def test_an_unlisted_module_is_reported(tmp_path: Path, steps: str, expected: list[str]):
+    for f in ["steps/__init__.py", "steps/sources.py", "steps/watch.py", "steps/health/__init__.py", "steps/health/health.py", "steps/health/orca.py"]:
+        (tmp_path / "plugins/foreman/foreman" / f).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "plugins/foreman/foreman" / f).touch()
+    table = ["| Layer | Package | Areas → modules | Responsibility |", "|---|---|---|---|", f"| steps | `foreman/steps/` | {steps} | s |"]
+    (tmp_path / "DESIGN.md").write_text("\n".join([*table, "| core | `foreman/core/` | `x/`: orca | c |", "", "after"]) + "\n")
+    assert unlisted(tmp_path) == expected
