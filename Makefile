@@ -51,7 +51,7 @@ suppressions:
 # Directory entries: a directory under plugins/foreman/foreman (root included) holds at most DIR_LIMIT entries, .py modules except
 # __init__.py plus subdirectories except __pycache__. A directory in DIR_CEILINGS (dir=count) may not exceed its own count instead.
 DIR_LIMIT = 15
-DIR_CEILINGS = plugins/foreman/foreman/core/tasks=18
+DIR_CEILINGS = plugins/foreman/foreman/core/tasks=17
 
 size:
 	uv run pylint $$(find plugins -name '*.py') plugins/foreman/bin/foreman

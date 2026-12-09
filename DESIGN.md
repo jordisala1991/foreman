@@ -1415,8 +1415,8 @@ and packages by area give one. When FN-160 ends no module should pass 270 lines 
 its splits, not a new limit (changing `pyproject.toml` is the owner's call).
 
 A directory under `foreman/` holds at most 15 entries (`.py` modules except `__init__.py`, plus subpackages; `make size`
-fails over it). `core/tasks` is named in the `Makefile` with its count (18) as a ceiling it may not exceed. Lowering that
-ceiling when a split lands is allowed; raising it, or the 15, is the owner's call.
+fails over it). `core/tasks` is named in the `Makefile` with its count (17) as a ceiling it may not exceed. `tests/test_size.py`
+fails when the ceiling is above the directory's own count, so a split lowers it; raising it, or the 15, is the owner's call.
 
 
 ## Watching itself
