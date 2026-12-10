@@ -15,7 +15,7 @@ from test_review_rules import commit, events, take_note
 
 from foreman import util
 from foreman.loop import queue, tick
-from foreman.providers import registry
+from foreman.providers import ChangeState, local, registry
 from foreman.services.delivery import check, merge, mergecheck
 from foreman.services.delivery.git import DeliveryError
 from foreman.steps.health import main_tests
@@ -257,6 +257,25 @@ class TestMerged:
         assert not queue.gate_merge(e.p, e.task(tid))
         i = e.task(tid)
         assert (i["status"], i["failures"], i["check"]["returned"], self.runs()) == ("in progress", 2, True, runs + 1)
+
+    def test_a_stored_merge_closes_without_a_merged_run(self, monkeypatch: pytest.MonkeyPatch):
+        """FN-607: the merge landed but was not seen yet; it moved main past the stored check's merged_with. The task
+        closes when the merge is seen: no merged run, and never back to its agent."""
+        e = self.env("true")
+        (tid,) = self.deliver(e, {"a.py": "a\n"})
+        mergecheck.merged_check(e.p, tid)
+        merge.accept(e.p, tid)
+        with monkeypatch.context() as m:
+            m.setattr(local.Local, "state", mock.Mock(return_value=ChangeState(False, False)))
+            tick.tick(e.p)
+        i = e.task(tid)
+        assert (i["status"], bool(i["merge"]), self.main(e) != i["check"]["merged_with"]) == ("in review", True, True)
+        e.p.cfg["merge"]["test"] = f"basename $PWD >> {self.log}; ! git rev-parse -q --verify MERGE_HEAD >/dev/null"
+        runs = self.runs()
+        tick.tick(e.p)
+        i = e.task(tid)
+        assert (i["status"], i.get("failures", 0), self.runs()) == ("done", 0, runs)
+        assert not [t for t in events(e, tid) if t.startswith("checked merged")][1:]
 
     def test_a_second_merged_failure_on_the_same_head_returns_it_as_today(self):
         e = self.env("true")

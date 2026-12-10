@@ -72,7 +72,10 @@ def merge_one(p: Project, i: dict[str, Any]) -> None:
 
 def gate_merge(p: Project, i: dict[str, Any]) -> bool:
     """May this accepted task merge now? With a test command, only once its tests pass on it merged with main as main is
-    now (run here, in the background, one at a time); a failure goes back to its agent, or past the row, to the owner."""
+    now (run here, in the background, one at a time); a failure goes back to its agent, or past the row, to the owner.
+    A task whose merge is stored is past the gate: `merge_accepted` only waits for the provider to show it."""
+    if i.get("merge"):
+        return True
     tid = i["id"]
     for first in (True, False):
         i = backlog.get(registry.backlog(p).reload(), tid)
