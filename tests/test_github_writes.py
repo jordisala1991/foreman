@@ -17,6 +17,7 @@ from foreman.core.tasks.backlog import BacklogError, get
 from foreman.providers import registry
 from foreman.providers.backlog import Backlog
 from foreman.providers.github.types import RateLimited
+from foreman.steps import talk
 
 CRITERIA = "## Acceptance criteria\n- c"
 TAIL = "FAIL a.test.ts\n\x1b[31m✗ expects 1\x1b[39m\n\x1b[2m2 failed\x1b[22m"  # a vitest tail with colour codes
@@ -151,17 +152,65 @@ def test_sub_issue_and_blocker_writes(fake_gh: FakeGh, e: Env):
     assert fake_gh.issues[5].blockers == [13, 11]
 
 
+UNDONE = " after 4 reads; the write was undone, nothing of the edit was stored"
+
+
+def rejected(e: Env) -> list[dict[str, Any]]:
+    """The R messages of TY-5: a reject's note for its agent."""
+    resolved: list[dict[str, Any]] = state(e, "questions.json", {"decisions_resolved": []})["decisions_resolved"]
+    return [q for q in resolved if q["id"].startswith("TY-5 R")]
+
+
+def test_a_stale_read_back_is_retried(fake_gh: FakeGh, e: Env):
+    fake_gh.add(5, body=CRITERIA, fields={"Status": "In review"})
+    fake_gh.lag = 2  # GitHub answers the old Status twice after the write
+    talk.return_to_agent(e.p, "TY-5", "rejection", "needs work")
+    assert fake_gh.issues[5].fields["Status"] == "In progress"
+    t = get(registry.backlog(e.p).load(), "TY-5")
+    assert (t["status"], t["rework"], t["review_for"], t["review_from"]) == ("in progress", 1, "reject", 0)
+    assert [q["answer"] for q in rejected(e)] == ["needs work"]
+
+
+@pytest.mark.parametrize("how", ["stale", "dropped"])
+def test_a_read_back_that_stays_old_leaves_no_half_state(fake_gh: FakeGh, e: Env, how: str):
+    fake_gh.add(5, body=CRITERIA, fields={"Status": "In review"})
+    tick(e)
+    if how == "stale":
+        fake_gh.lag = 10  # the write landed, every read answers the old Status
+    else:
+        fake_gh.drop = {"Status"}
+    with pytest.raises(BacklogError, match=f"^TY-5: Status did not stick: wrote 'In progress', read back 'In review'{UNDONE}$"):
+        talk.return_to_agent(e.p, "TY-5", "rejection", "needs work")
+    assert fake_gh.issues[5].fields["Status"] == "In review"
+    t = get(registry.backlog(e.p).load(), "TY-5")
+    assert (t["status"], "rework" in t, "review_for" in t, rejected(e)) == ("in review", False, False, [])
+    assert state(e, "backlog-snapshot.json")["statuses"]["TY-5"] == "in review"
+    fake_gh.lag, fake_gh.drop = 0, set()
+    talk.return_to_agent(e.p, "TY-5", "rejection", "needs work")  # the same command, run again
+    t = get(registry.backlog(e.p).load(), "TY-5")
+    assert (t["status"], t["rework"], [q["answer"] for q in rejected(e)]) == ("in progress", 1, ["needs work"])
+
+
+def test_a_close_that_reads_back_old_keeps_the_close_and_its_local_keys(fake_gh: FakeGh, e: Env):
+    fake_gh.add(5, body=CRITERIA, fields={"Status": "In review"})
+    fake_gh.lag = 10
+    tail = "after 4 reads; the close and the task's local keys were kept, its questions and the rest of the edit were not stored"
+    with pytest.raises(BacklogError, match=f"^TY-5: Status did not stick: wrote 'Done', read back 'In review' {tail}$"):
+        registry.backlog(e.p).set_status("TY-5", "done", commit="abc")
+    assert (fake_gh.issues[5].fields["Status"], state(e, "runs.json")) == ("Done", {"TY-5": {"commit": "abc"}})
+
+
 def test_a_write_that_did_not_stick(fake_gh: FakeGh, e: Env):
     fake_gh.add(5, fields={"Status": "Backlog"})
     b = registry.backlog(e.p)
     fake_gh.drop = {"Priority"}
-    with pytest.raises(BacklogError, match="^TY-5: Priority did not stick: wrote 'high', read back None$"):
+    with pytest.raises(BacklogError, match=f"^TY-5: Priority did not stick: wrote 'high', read back None{UNDONE}$"):
         b.update("TY-5", priority="high")
     fake_gh.drop = {"Status"}
-    with pytest.raises(BacklogError, match="^TY-5: Status did not stick: wrote 'Ready', read back 'Backlog'$"):
+    with pytest.raises(BacklogError, match=f"^TY-5: Status did not stick: wrote 'Ready', read back 'Backlog'{UNDONE}$"):
         b.set_status("TY-5", "ready")
     fake_gh.drop = {"Blocked"}  # the text is cleaned before the write; a value that still did not stick is named
-    with pytest.raises(BacklogError, match="^TY-5: Blocked did not stick: wrote 'waits', read back None$"):
+    with pytest.raises(BacklogError, match=f"^TY-5: Blocked did not stick: wrote 'waits', read back None{UNDONE}$"):
         b.update("TY-5", blocked="\x1b[31mwaits\x1b[0m")
 
 

@@ -1,6 +1,6 @@
 """A stand-in for `proc.run` that answers `gh` as GitHub does for the backlog on GitHub (providers/github/api, board, issues,
 writes): a Board (fields, Status options, workflows), the repo's labels, its issues and pull requests, each write changing
-them, counters of requests, reads and mutations, field writes it drops, the closes it saw, and a switchable rate limit.
+them, counters of requests, reads and mutations, field writes it drops, reads that lag a field write, the closes it saw, and a switchable rate limit.
 Other programs pass through to the real `proc.run`; a `gh` call it does not model goes to `rest` when a test sets it, else fails
 the test. The autouse fixture `fake_gh` (conftest.py) installs one per test."""
 
@@ -8,7 +8,7 @@ import json
 import re
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -60,6 +60,8 @@ class FakeGh:
         self.mutations = 0
         self.graphql = 0  # every GraphQL request
         self.drop: set[str] = set()  # field names whose writes are silently ignored
+        self.lag = 0  # the next `lag` Issue reads after a field write answer with the fields as they were before that write
+        self._stale: tuple[int, dict[str, str | int], int] | None = None  # (issue, its fields before the write, reads left)
         self.closes: list[tuple[int, str, str]] = []  # (number, reason, the Status written in the same request)
         self.hook: Callable[[str], None] = lambda op: None  # called with each request's name before it runs
         self.calls: list[list[str]] = []  # every gh argv
@@ -208,7 +210,11 @@ class FakeGh:
             return {"data": {"repository": {"issueOrPullRequest": {"__typename": "PullRequest"}}}}
         if n not in self.issues:
             return {"data": {"repository": {"issueOrPullRequest": None}}, "errors": [{"type": "NOT_FOUND", "message": f"no issue {n}"}]}
-        return {"data": {"repository": {"issueOrPullRequest": {"__typename": "Issue", **self.node(self.issues[n])}}}}
+        s = self.issues[n]
+        if self._stale and self._stale[0] == n and self._stale[2] > 0:
+            s = replace(s, fields=self._stale[1])
+            self._stale = (n, self._stale[1], self._stale[2] - 1)
+        return {"data": {"repository": {"issueOrPullRequest": {"__typename": "Issue", **self.node(s)}}}}
 
     # --- an issue as GitHub answers it ---
 
@@ -264,6 +270,7 @@ class FakeGh:
     def _Fields(self, v: dict[str, Any]) -> dict[str, Any]:
         self.mutations += 1
         s = self._spec(v["item"])
+        self._stale = (s.number, dict(s.fields), self.lag)
         by_id = {f["id"]: f for f in self.fields.values()}
         for _, fid, key, val in re.findall(
             r"(\w+):updateProjectV2ItemFieldValue\(input:\{projectId:\$project,itemId:\$item,fieldId:\$(\w+),value:\{(\w+):\$(\w+)\}", self.query

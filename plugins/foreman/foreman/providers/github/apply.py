@@ -1,9 +1,10 @@
 """A change to the backlog on GitHub, written and read back (DESIGN.md «Reads and writes per pass»): `apply` writes what
-an `edit()` changed, task by task, only the difference; `file` files a new task. Each task's writes end with one read-back,
-and a value that did not stick is an error naming it. Then the local files: the local keys, the questions, a closed task
-and the snapshot."""
+an `edit()` changed, task by task, only the difference; `file` files a new task. Each task's writes end with a read-back
+(retried a few times, as GitHub may answer the old value); a value that did not stick is undone and is an error naming
+it. Then the local files: the local keys, the questions, a closed task and the snapshot."""
 
 import dataclasses
+import time
 from dataclasses import dataclass
 
 from ... import util
@@ -12,6 +13,7 @@ from ...core.tasks import board, ids
 from ...core.tasks.backlog import BacklogError, Data, Task
 from ...core.tasks.issues import CLOSED_AS, Issue, body_of, clean, facets, fields_of, split, stuck, to_task
 from ...core.tasks.questions import open_questions
+from .. import Permanent, ProviderError, Transient
 from . import writes
 from .api import Api
 from .files import Files
@@ -19,6 +21,7 @@ from .issues import Read, read_one
 
 CLOSE = {status: reason for reason, status in CLOSED_AS.items()}  # done → COMPLETED, canceled → NOT_PLANNED, duplicate → DUPLICATE
 FIELDS = {f.name for f in board.FIELDS}
+PAUSES = (0.5, 1.0, 2.0)  # seconds between the reads of a read-back that does not match yet
 
 
 @dataclass(frozen=True)
@@ -52,15 +55,45 @@ def _nodes(w: Where, read: Read, tids: list[str]) -> dict[str, str]:
     return {tid: known[n] for tid, n in numbers.items() if n is not None}
 
 
-def _back(w: Where, tid: str, number: int, want: Task, names: list[str]) -> Issue:
-    """The issue read back; a BacklogError naming the first of `names` that did not stick."""
+def _read(w: Where, tid: str, number: int) -> Issue:
+    """The issue `number` read once; a BacklogError when it is not an issue."""
     back = read_one(w.api, w.b, number)
     if not isinstance(back, Issue):
         raise BacklogError(f"{tid}: #{number} read back as {back}")
+    return back
+
+
+def _back(w: Where, tid: str, number: int, want: Task, names: list[str]) -> Issue:
+    """The issue read back, read again after each of PAUSES while one of `names` has the old value; a BacklogError naming
+    the first of `names` that still did not stick."""
+    back = _read(w, tid, number)
+    for pause in PAUSES:
+        if not [n for n in stuck(want, w.task(back)) if n in names]:
+            return back
+        time.sleep(pause)
+        back = _read(w, tid, number)
     got = w.task(back)
     if bad := [n for n in stuck(want, got) if n in names]:
-        raise BacklogError(f"{tid}: {bad[0]} did not stick: wrote {facets(want)[bad[0]]!r}, read back {facets(got).get(bad[0])!r}")
+        wrote, read = facets(want)[bad[0]], facets(got).get(bad[0])
+        raise BacklogError(f"{tid}: {bad[0]} did not stick: wrote {wrote!r}, read back {read!r} after {len(PAUSES) + 1} reads")
     return back
+
+
+def _undo(w: Where, t: writes.Target, i: Issue, was: Task, names: list[str]) -> str:
+    """After a read-back that did not stick: the Board fields of `names` written back as they `was` (and its status in the
+    snapshot); what the error adds, saying what was and was not applied."""
+    fields, kept = [n for n in names if n in FIELDS], [n for n in names if n not in FIELDS]
+    if not fields:
+        return "; what was written stays on GitHub, the rest of the edit was not stored"
+    try:
+        writes.fields(t, i.node, i.item, {n: fields_of(was).get(n) for n in fields})
+    except (BacklogError, ProviderError, Transient, Permanent) as x:
+        return f"; undoing it failed too ({x}): the Board may hold the new value, nothing of the edit was stored"
+    if "Status" in fields and (snap := w.files.snapshot()) is not None:
+        w.files.save_snapshot({**snap, was["id"]: was["status"]})
+    if kept:
+        return f"; {', '.join(fields)} undone, {', '.join(kept)} stay on GitHub, nothing else of the edit was stored"
+    return "; the write was undone, nothing of the edit was stored"
 
 
 def _links(w: Where, read: Read, was: Task, now: Task) -> writes.Links:
@@ -78,10 +111,28 @@ def _issue(w: Where, read: Read, tid: str) -> Issue | None:
     return next((i for i in read.issues if i.number == n), None)
 
 
+def _fields(w: Where, t: writes.Target, i: Issue, x: Task, names: list[str]) -> str:
+    """The Board fields `names` of the task after the edit `x` written (with its close, which it returns); the Status
+    written is fm's move in the snapshot."""
+    if not names:
+        return ""
+    (now, local), tid = split(x), x["id"]
+    now = clean(now)
+    close = CLOSE.get(now["status"], "") if "Status" in names else ""
+    writes.fields(t, i.node, i.item, {f: fields_of(now).get(f) for f in names}, close)
+    if close:  # it is closed: kept now with its local keys, as the open read no longer has it, should the read-back fail
+        w.files.keep(now)
+        w.files.save_runs({k: v for k, v in (w.files.runs() | {tid: local}).items() if v})
+    if "Status" in names and (snap := w.files.snapshot()) is not None:  # fm's move, landed: never a drag for the pass
+        snap.pop(tid, None)
+        w.files.save_snapshot(snap if close else {**snap, tid: now["status"]})
+    return close
+
+
 def _write(w: Where, read: Read, old: Task, x: Task, label: bool | None) -> Issue:
     """One task's writes, in order: title and body, fields (and the close), links, label; then its read-back. `x` is
     the task after the edit."""
-    tid, was, (now, local), t = old["id"], split(old)[0], split(x), writes.Target(w.api, w.b, read.meta)
+    tid, was, now, t = old["id"], split(old)[0], split(x)[0], writes.Target(w.api, w.b, read.meta)
     now = clean(now)
     changed = stuck(was, now)
     i = _issue(w, read, tid)
@@ -91,21 +142,17 @@ def _write(w: Where, read: Read, old: Task, x: Task, label: bool | None) -> Issu
         raise BacklogError(f"{tid}: fm does not take a task out of its parent")
     if {"title", "body"} & set(changed):
         writes.body(t, i.node, now["title"], body_of(now, i.body))
-    if names := [c for c in changed if c in FIELDS]:
-        values = fields_of(now)
-        close = CLOSE.get(now["status"], "") if "Status" in names else ""
-        writes.fields(t, i.node, i.item, {f: values.get(f) for f in names}, close)
-        if close:  # it is closed: kept now with its local keys, as the open read no longer has it, should the read-back fail
-            w.files.keep(now)
-            w.files.save_runs({k: v for k, v in (w.files.runs() | {tid: local}).items() if v})
-        if "Status" in names and (snap := w.files.snapshot()) is not None:  # fm's move, landed: never a drag for the pass
-            snap.pop(tid, None)
-            w.files.save_snapshot(snap if close else {**snap, tid: now["status"]})
+    close = _fields(w, t, i, x, [c for c in changed if c in FIELDS])
     if "parent" in changed or "blocked_by" in changed:
         writes.links(t, i.node, _links(w, read, was, now))
     if label is not None:
         writes.label(t, i.node, label)
-    back = _back(w, tid, i.number, now, changed)
+    try:
+        back = _back(w, tid, i.number, now, changed)
+    except BacklogError as e:
+        if close:
+            raise BacklogError(f"{e}; the close and the task's local keys were kept, its questions and the rest of the edit were not stored") from e
+        raise BacklogError(f"{e}{_undo(w, t, i, was, changed + (['label'] if label is not None else []))}") from e
     if label is not None and (board.LABEL in back.labels) != label:
         raise BacklogError(f"{tid}: label {board.LABEL} did not stick: wrote {'on' if label else 'off'}, read back {list(back.labels)}")
     return back
