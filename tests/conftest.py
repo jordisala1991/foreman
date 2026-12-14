@@ -16,6 +16,7 @@ from foreman import proc
 from foreman.core.project.config import Project
 from foreman.loop import queue
 from foreman.providers import registry
+from foreman.providers.github import apply
 
 
 @pytest.fixture
@@ -29,6 +30,7 @@ def fake_gh(monkeypatch: pytest.MonkeyPatch) -> FakeGh:
     """The test's one GitHub (fakegh.FakeGh): it answers every `proc.run` of `gh`, and each Env's Board is on it."""
     fake = FakeGh()
     monkeypatch.setattr(proc, "run", fake)
+    monkeypatch.setattr(apply, "PAUSES", (0.0, 0.0, 0.0))  # a read-back retried at once: no test sleeps
     helpers.use_gh(fake)
     return fake
 
