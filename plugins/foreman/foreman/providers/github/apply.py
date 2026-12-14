@@ -56,6 +56,7 @@ def _nodes(w: Where, read: Read, tids: list[str]) -> dict[str, str]:
 
 
 def _read(w: Where, tid: str, number: int) -> Issue:
+    """The issue `number` read once; a BacklogError when it is not an issue."""
     back = read_one(w.api, w.b, number)
     if not isinstance(back, Issue):
         raise BacklogError(f"{tid}: #{number} read back as {back}")
