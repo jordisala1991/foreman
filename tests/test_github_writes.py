@@ -191,6 +191,15 @@ def test_a_read_back_that_stays_old_leaves_no_half_state(fake_gh: FakeGh, e: Env
     assert (t["status"], t["rework"], [q["answer"] for q in rejected(e)]) == ("in progress", 1, ["needs work"])
 
 
+def test_a_close_that_reads_back_old_keeps_the_close_and_its_local_keys(fake_gh: FakeGh, e: Env):
+    fake_gh.add(5, body=CRITERIA, fields={"Status": "In review"})
+    fake_gh.lag = 10
+    tail = "after 4 reads; the close and the task's local keys were kept, its questions and the rest of the edit were not stored"
+    with pytest.raises(BacklogError, match=f"^TY-5: Status did not stick: wrote 'Done', read back 'In review' {tail}$"):
+        registry.backlog(e.p).set_status("TY-5", "done", commit="abc")
+    assert (fake_gh.issues[5].fields["Status"], state(e, "runs.json")) == ("Done", {"TY-5": {"commit": "abc"}})
+
+
 def test_a_write_that_did_not_stick(fake_gh: FakeGh, e: Env):
     fake_gh.add(5, fields={"Status": "Backlog"})
     b = registry.backlog(e.p)

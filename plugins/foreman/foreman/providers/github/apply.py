@@ -151,7 +151,7 @@ def _write(w: Where, read: Read, old: Task, x: Task, label: bool | None) -> Issu
         back = _back(w, tid, i.number, now, changed)
     except BacklogError as e:
         if close:
-            raise BacklogError(f"{e}; the close was applied and kept, the rest of the edit was not stored") from e
+            raise BacklogError(f"{e}; the close and the task's local keys were kept, its questions and the rest of the edit were not stored") from e
         raise BacklogError(f"{e}{_undo(w, t, i, was, changed + (['label'] if label is not None else []))}") from e
     if label is not None and (board.LABEL in back.labels) != label:
         raise BacklogError(f"{tid}: label {board.LABEL} did not stick: wrote {'on' if label else 'off'}, read back {list(back.labels)}")
